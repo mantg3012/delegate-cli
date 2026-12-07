@@ -24,21 +24,22 @@ Lets Claude Code plan and hand work to worker agents (Codex CLI or the Antigravi
    ```
    It checks Node 22+, links `ag` into `~/.local/bin`, links the skills into `~/.claude/skills/antigravity-desktop` and `~/.claude/skills/delegate`, and adds `~/.local/bin` to PATH in `~/.zshrc` if missing. A real (non-symlink) skill folder already there is moved to `~/.claude/skills-backup/`. A `delegate-cli` link from older versions is removed. Safe to run again.
 3. Open a new terminal tab (or `source ~/.zshrc`).
-4. Quit Antigravity completely (Cmd+Q), then reopen it with the debug flag:
+4. Reopen Antigravity with the debug flag (`ag quit` quits it only when no agent is working):
    ```bash
-   ag start
+   ag quit && ag start
    ```
-   Use this every time you reopen the app. `ag start` never quits a running app (you could lose work); if the app is open without the debug flag it tells you to quit first. Set `AG_PORT=<port>` to change the port.
+   Use this every time you reopen the app. `ag start` never quits a running app; `ag quit` refuses while any window runs, waits for an answer, or an agent command runs. Set `AG_PORT=<port>` to change the port.
 5. Check: `ag doctor` must print `ok: all … selectors match`.
 
 The skill takes effect in a new Claude Code session. Other agents can read `skills/antigravity-desktop/SKILL.md` directly.
 
 ### For an agent installing on the user's behalf
-Run `./install.sh` in this folder. Do not run `ag start` and do not quit Antigravity yourself: ask the user to open a new terminal tab, quit Antigravity with Cmd+Q, run `ag start`, then `ag doctor`.
+Run `./install.sh` in this folder. Then run `ag quit && ag start` and `ag doctor`. If `ag quit` refuses (an agent is working), tell the user and wait.
 
 ## Usage
 ```bash
-ag status                       # idle | running | waiting-input, open conversation, model
+ag status                       # idle | idle-bg | running | waiting-input, open conversation, model, bg (this chat's background work), tasks
+ag wait                         # waits through idle-bg (this chat's background command/subagent) + 90s grace; --no-bg to skip
 ag ask --new "Summarize README" # new chat in this folder's project, send, wait, print the reply
 ag ask --new --model "gemini 4 neon high" "…"  # new chats default to gemini 4 hydrogen high
 ag ask "Continue"               # send into the OPEN conversation (refused if it is another project's)
@@ -47,20 +48,29 @@ ag answer 1                     # approve the command the agent asks to run (1 =
 ag answer 4 "Don't, do X"       # reject, with a message for the agent
 ag answer skip                  # dismiss (the agent treats it as denied)
 ag last -n 2                    # last 2 turns
-ag list / ag open <id> / ag new
+ag archive <id> [<id> ...]      # archive old chats (restorable); refuses chats open in a window/pane or still working
+ag list / ag open <id> / ag new  # in a split window set AG_PANE: both replace that pane's chat, layout kept
+ag panes [--new|--open <id>|--close]  # list panes / split off a new-chat pane / split and load a chat / close your pane
 ag project                      # projects and their folders; [cwd] = this folder's project
 ag model                        # list models
 ag model hydrogen high          # pick Gemini 4 Hydrogen, effort High (after ag new)
+ag quota                        # account limits left (weekly, 5h) per model family
 ag usage [<id>]                 # tokens of a conversation (cached %, context, age) from the local DB
 ag stop                         # stop the agent
 ag help                         # every command and option
 ```
 Errors print `ag: <reason>` and exit 1.
 
-### Parallel tasks: one window each
-Antigravity can open several windows, and each runs its own agent at the same time. `ag windows --new` opens one and prints its id (same as Cmd+Shift+N).
-- `ag windows` lists them (`<id>\t<title>`). Prefix every command with `AG_WINDOW=<id>` to drive that window; without it `ag` uses the first one.
-- Each Claude session that delegates in parallel takes its own window and keeps using the same id. Never drive a window another session uses; if none is free, open one with `ag windows --new`.
+### Parallel tasks: one pane each, in one window
+An Antigravity window splits into panes (the pane title bar's Split Right / Split Down, or dragging a chat in), and each pane runs its own agent. One window with a pane per task is lighter than many windows and lets you watch every task side by side.
+- `ag panes --new` splits off a new-chat pane and prints its id (`6439F9C3/pane-5`: window/pane, so it works whichever window is first). It splits the biggest pane along its longer side, so 2 panes sit side by side and 4 form a 2x2 grid; it refuses past 4 panes.
+- `ag panes` lists them (`<id>\t<state>\t<chat - project>`). Prefix every command with `AG_PANE=<id>` to drive that pane; ids stay fixed while other panes open or close. Without it `ag` acts on the whole window as before; in a split window `ag new` / `ag open` then refuse rather than drop the split.
+- Several Claude sessions can drive panes of one window at once: `ag` holds a short per-window lock (`$TMPDIR/ag-<window>.lock`) only while it types, opens a menu or focuses a pane. Each session keeps its own pane; never drive a pane another session uses.
+- A window still on the new-chat page has no panes and cannot split: the first `ag panes --new` there hands out `<window>/pane-1` (the page itself, a pane once its first prompt is sent); a second caller waits for that prompt, then splits.
+- Closing never stops an agent: `AG_PANE=<id> ag panes --close` closes your pane and `AG_WINDOW=<id> ag windows --close` a window (never the last); the chats keep working, stay in the sidebar and are printed. Other panes keep their ids; closing the last pane puts the window back on the new-chat page.
+- `ag panes --open <chat id>` splits like `--new` and loads an existing chat, even a running one, into the new pane (it swaps the chat into the window URL `/c/<id>+<id>…` the way Back does, so the layout stays). `AG_PANE=<id> ag open <chat id>` swaps a pane's chat in place.
+- More than 4 tasks: `ag windows --new` opens another window (same as Cmd+Shift+N); `ag windows` lists them and `AG_WINDOW=<id>` picks one (default: the first).
+- `idle-bg` is read from each chat's own status line ("1 task running", "Waiting for subagent"), so a pane waits only for its own background commands and subagents, never for another pane's xcodebuild.
 
 ### Projects follow the folder you run `ag` in
 Antigravity keeps each project's folders in `~/.gemini/config/projects/*.json`. `ag` matches the current directory against them (deepest folder wins), so an agent that runs `ag` from the repo it works on talks to the right Antigravity project:
@@ -78,13 +88,15 @@ Antigravity keeps each project's folders in `~/.gemini/config/projects/*.json`. 
 - Tested against the Antigravity UI of 2026-11-25.
 
 ## delegate in short
-In Claude Code: `/delegate` shows a picker (Codex / Antigravity); `/delegate codex <task>` or `/delegate antigravity <task>` skips it. Codex scripts:
+In Claude Code: `/delegate <task>` hands the task to Antigravity (default worker): it checks the environment, splits the task into parts, recommends a model per part and parallel windows when worth it, then sends it. `/delegate codex <task>` uses Codex instead. Scripts:
 ```bash
 d=~/.claude/skills/delegate/scripts
+python3 $d/ag_env.py <repo>                # Antigravity app, quota, device, rules/skills/MCP/permissions/hooks; static part only when changed
 python3 $d/codex_env.py <repo>             # Codex environment snapshot, prints only what changed
+python3 $d/plan.py <repo>                  # Codex quota + past run times, for the split-or-not question
 zsh $d/t-run.sh <slug> 1                     # worker runs .ai/specs/<slug>.md, prints a compact report + usage line
 zsh $d/t-resume.sh <slug> 2 <answer-file>    # answer its questions; refuses when the session is cold (cache gone)
 MODE=review zsh $d/t-run.sh <slug>-review 1  # read-only reviewer
 zsh $d/t-wave.sh new|run|resume|collect|rm <wave> <name>   # parallel workers, one git worktree each
 ```
-Self-tests: `python3 $d/report.py --selftest`, `python3 $d/codex_env.py --selftest`, `zsh $d/t-wave.sh --selftest`, `ag usage --selftest`.
+Self-tests: `python3 $d/ag_env.py --selftest`, `python3 $d/report.py --selftest`, `python3 $d/plan.py --selftest`, `python3 $d/codex_env.py --selftest`, `zsh $d/t-wave.sh --selftest`, `ag usage --selftest`.

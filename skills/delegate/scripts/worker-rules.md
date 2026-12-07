@@ -15,6 +15,6 @@ Report (your final message is JSON per the output schema; keep the whole JSON un
 - `summary`: the conclusion in at most 300 characters.
 - `findings`: one line each, `P0-P3|kind|path:line|text` (text at most 120 characters). No logs, no code.
 - `tests`: counts taken from the xcresult or test runner; null when no tests ran.
-- Longer evidence or research write-ups go to `.ai/specs/<slug>.notes<n>.md`; list that path in `artifacts`. For UI tests run with ios-ux-xcuitest, list the run's `summary.json` and the failing screenshots in `artifacts`.
+- Longer evidence or research write-ups go to `.ai/specs/<slug>.notes<n>.md`; list that path in `artifacts`. For UI tests run with ios-test, list the run's `summary.json` and the failing screenshots in `artifacts`.
 
 --- SPEC ---

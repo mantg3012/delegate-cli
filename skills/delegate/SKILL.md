@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: Claude làm coordinator, giao việc cho một worker là Codex CLI hoặc agent trong app Antigravity desktop (qua `ag`), hoặc gemini/opencode - implement nhiều bước, viết và chạy test, research lấy context, review read-only, chạy nhiều worker song song bằng worktree - rồi trả lời câu hỏi của nó và nhận report gọn. Gõ `/delegate` để chọn worker, hoặc `/delegate codex …` / `/delegate antigravity …`. Dùng khi người dùng bảo "giao cho codex/antigravity/ag/gemini/opencode", "delegate", "để sub-agent làm", "chạy song song", hoặc khi một task tốn nhiều token. Không dùng ai-task.
+description: Claude làm coordinator, giao việc cho worker mặc định là agent trong app Antigravity desktop (qua `ag`); Codex CLI, gemini, opencode chỉ khi người dùng nêu tên. Kiểm môi trường, chia task thành phần, đề xuất chạy song song và model hợp từng phần, rồi giao - implement nhiều bước, viết và chạy test, research lấy context, review read-only - trả lời câu hỏi của worker và nhận report gọn, tiết kiệm token và quota. Gõ `/delegate <task>`, hoặc `/delegate codex …`. Dùng khi người dùng bảo "giao cho antigravity/ag/codex/gemini/opencode", "delegate", "để sub-agent làm", "chạy song song", hoặc khi một task tốn nhiều token. Không dùng ai-task.
 argument-hint: "[codex|antigravity] [task]"
 ---
 
@@ -11,22 +11,51 @@ argument-hint: "[codex|antigravity] [task]"
 Claude là COORDINATOR: plan, viết spec, giao việc, trả lời câu hỏi của worker, kiểm chất lượng ở mức report. Worker không thấy hội thoại, chỉ thấy spec. Mục tiêu số một là **tiết kiệm token của Claude**: không đọc log, diff, xcresult hay code chi tiết khi report đã đủ.
 
 ## Chọn worker (trước mọi việc khác)
-Không có worker mặc định.
-- Từ đầu tiên của đối số (hoặc lời người dùng) là `codex` → Codex; `antigravity`/`ag` → Antigravity; `gemini`/`opencode`/`agy` → CLI đó. Phần còn lại là task.
-- Không nêu worker: hỏi bằng AskUserQuestion, một câu, header `Worker`, không đánh dấu option nào là khuyến nghị:
-  - `Codex`: `codex exec` gpt-6.2-sol effort max, chạy nền trong sandbox, report JSON theo schema, resume để trả lời.
-  - `Antigravity`: agent trong app Antigravity qua `ag`, Gemini 4 Hydrogen high (Orchestrator cho task lớn); có rủi ro ToS tài khoản Google.
-  (Người dùng chọn "Other" để gõ gemini/opencode.)
-- Đã chọn worker trong session này: dùng lại, không hỏi lại mỗi lần giao, trừ khi người dùng đổi.
+Mặc định **Antigravity**, không hỏi (gói Codex hết hạn 2026-11-30, không gia hạn).
+- Từ đầu tiên của đối số (hoặc lời người dùng) là `codex` → Codex (nhắc một dòng: gói đã hết, có thể lỗi đăng nhập/quota); `gemini`/`opencode`/`agy` → CLI đó; `antigravity`/`ag` hoặc không nêu → Antigravity. Phần còn lại là task.
+- Lần giao Antigravity đầu tiên trong session: báo rủi ro ToS một dòng (`references/antigravity.md`) rồi làm tiếp.
 - Không có task trong đối số: hỏi người dùng cần giao việc gì (văn bản thường, không cần dialog).
 
-Scripts ở `~/.claude/skills/delegate/scripts/` (gọi tắt `$d`). Đọc reference của worker đã chọn, chỉ khi cần:
+## Lập kế hoạch giao (sau khi có task, trước spec)
+Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không tốn quota/token thừa.
+1. **Môi trường** (không gọi model, ~10 giây): `python3 $d/ag_env.py <repo>`. Xử lý dòng bắt đầu bằng:
+   - `THIẾU app/CDP` hoặc `PRESET` (preset quyền không phải AUTO) → tự chạy `ag quit && python3 $d/ag_preset.py auto && ag start`. `ag quit` từ chối khi app còn chạy việc: chờ xong rồi chạy lại, hoặc báo người dùng; không thoát app cách khác. App đang chạy thì không sửa file preset (app ghi đè).
+   - `BẬN` → app đang chạy việc khác: chờ, hoặc mở pane riêng (`ag panes --new`, dùng `AG_PANE=<id>`), không gửi vào chat của người khác.
+   - `THẤP` → quota còn < 20%: xem bước 4.
+   - `KHÔNG CÓ máy thật` mà task cần build/test → giao build/test trên simulator qua `devlock run sim` (skill `ios-test`), báo người dùng, kết quả ghi simulator-verified; phần cần phần cứng (performance, camera, Vision) vào pending list. AGENTS.md của project cấm simulator → báo người dùng, không giao phần build/test.
+   - `THIẾU SKILL.md` / MCP `chưa kết nối lần nào` mà task cần → báo người dùng trước khi giao.
+   Preset mặc định của worker là `AUTO` (người dùng, 2026-11-30). Lệnh vẫn hỏi duyệt thì worker dừng ở `waiting-input` cho tới khi duyệt (bước 5 của reference).
+   Claude: `get_usage` nếu có tool đó (5 giờ/tuần, context %); không có thì ghi "không đo được".
+2. **Task lớn thì plan trước:** nhiều bước, nhiều file, thiết kế chưa chốt, hoặc ước worker chạy > ~30 phút → đề xuất người dùng plan trước (EnterPlanMode; họ duyệt mới vào), khảo sát nhẹ và chốt thiết kế rồi mới viết spec. Task nhỏ hoặc đã rõ: bỏ qua.
+3. **Chia nhỏ:** tách task thành phần (màn, module, section, câu hỏi research). Mỗi phần ghi: file sửa (hoặc read-only), phụ thuộc phần nào, cần máy thật không, ước phút. Hai phần phụ thuộc nhau hoặc sửa chung file (strings, project file, route, DI) → gộp thành một phần, hoặc chạy nối tiếp. Phần nhỏ đến mức spec dài hơn code → Claude tự làm.
+4. **Model mỗi phần** (thấp nhất mà đủ; Neon ≈ 2× Hydrogen; tên đúng theo `ag model`):
+   | Phần | Model (`--model`) |
+   | --- | --- |
+   | Dễ: giải thích, tóm tắt, docs, đổi tên, sửa 1 file rõ chỗ | `gemini 4 hydrogen medium` |
+   | Bình thường: feature/fix rõ nguyên nhân 1–3 file, viết test, UI nhỏ, research đọc nhiều file | `gemini 4 hydrogen high` |
+   | Khó: nhiều file, debug chéo file, refactor interface, implement + test dài | `orchestrator high` (không có thì `gemini 4 neon medium`); không bao giờ để Orchestrator mặc định Extra High |
+   | Rất khó: chưa rõ nguyên nhân sau 1 lần thử, kiến trúc, migration, concurrency, performance, bảo mật | `gemini 4 neon high` |
+   Gemini `THẤP`: dùng quota riêng của Claude/GPT trong Antigravity: `claude sonnet 5.5 high` thay cho Hydrogen/Orchestrator, `claude opus 5.5 high` thay cho Neon. Cả hai family thấp: báo người dùng (chờ reset, hoặc Claude tự làm phần nhỏ). Phần tier 1–2 thất bại hoặc kẹt → thử lại một lần ở tier trên, chat mới.
+5. **Song song hay nối tiếp.** Đề xuất song song chỉ khi đủ cả 4: ≥2 phần độc lập, không chung file sửa; mỗi phần ước ≥ ~10 phút; family model dùng còn ≥ 40% ở giới hạn 5 giờ; không hai phần cùng cần máy thật (máy thật: một phần một lúc, phần cần máy chạy nối tiếp ở cuối). Giá mỗi worker thêm: ~17–23k token turn đầu (quota Antigravity, không cache) + ~3k token Claude (1 spec + 1 report). Thời gian: song song ≈ phần lớn nhất + ~3 phút; nối tiếp ≈ tổng.
+   Cách chạy (tối đa 3 phần cùng lúc, mỗi phần một pane `AG_PANE` trong cùng một cửa sổ để người dùng theo dõi; `ag panes --new` tự chia thành 2 cột / lưới 2x2, quá 4 pane thì mở cửa sổ mới):
+   - Read-only/research: N pane, chung checkout.
+   - Sửa file, không build: N pane chung checkout được nếu không chung file.
+   - Sửa + build/test: mỗi phần một worktree `t-wave.sh` + một pane (`references/wave.md`, mục Antigravity).
+6. **Trình kế hoạch:** có ≥2 phần, hoặc ước > ~10 phút → AskUserQuestion, header `Chia việc`. Câu hỏi kèm bảng gọn: phần → model → song song/nối tiếp → ước phút; quota Gemini & Claude/GPT (5 giờ, tuần); Claude 5 giờ/context. Option: `Theo kế hoạch (Recommended)`; `1 chat duy nhất` (chậm nhất, rẻ nhất, cache ấm); có song song thì thêm `Nối tiếp từng phần`. Một phần, ước ≤ ~10 phút: không hỏi, báo một dòng "1 chat, <model>, ước X phút" rồi giao.
+7. **Không lãng phí:**
+   - Follow-up cùng chủ đề, chat ≤ ~15 phút, < ~15 lượt → continue chat cũ (cache ~86%), không mở chat mới; không đổi model của chat đang dùng.
+   - Prompt luôn có footer giới hạn phạm vi (reference bước 3): thiếu nó agent dò cả máy (đo được 1,6M → 36k token).
+   - Không poll: `ag wait` chạy nền, chờ thông báo.
+   - Figma: worker giữ kết nối `moniq-mcp-go` (plugin chỉ nhận một MCP client). Khi đã giao việc Figma, Claude không gọi tool `moniq-mcp-go` cho tới khi worker xong.
+   - Báo người dùng các chat/cửa sổ test đã tạo để họ archive.
+
+Scripts ở `~/.claude/skills/delegate/scripts/` (gọi tắt `$d`). Đọc reference của worker đã chọn khi dùng tới, **đọc hết**: context-mode cắt `Read` file > ~4 KB còn vài mảnh, nên đọc bằng `Read` có `offset`/`limit` (~60 dòng một lần) cho tới cuối file. Skill `antigravity-desktop` cũng vậy.
 | Worker / việc | Reference |
 | --- | --- |
 | Codex | `references/codex.md`: môi trường, sandbox, `.codex/rules`, `--trust`, chạy/resume, cache |
-| Antigravity desktop (`ag`) | `references/antigravity.md`: cảnh báo ToS, luồng `ag`, footer prompt, model, usage |
+| Antigravity desktop (`ag`), mặc định | `references/antigravity.md`: cảnh báo ToS, luồng `ag`, footer prompt, model, usage, bẫy |
 | gemini, opencode, agy | `references/other-clis.md` |
-| Nhiều worker song song | `references/wave.md`: `t-wave.sh`, worktree, board, gộp (Codex) |
+| Nhiều worker song song | `references/wave.md`: `t-wave.sh`, worktree, board, gộp (Antigravity và Codex) |
 | Viết spec | `references/spec-template.md` |
 
 ## Phân việc
@@ -40,7 +69,7 @@ Scripts ở `~/.claude/skills/delegate/scripts/` (gọi tắt `$d`). Đọc refe
 | Review thay đổi của worker | Worker khác, read-only (mục 6) |
 | Câu hỏi của worker | Claude trả lời (mục 5) |
 
-**Tin worker:** worker đủ tốt để tin report. Muốn kiểm chứng một điểm thì resume và hỏi lại worker, không tự đọc code hay chạy lại lệnh. Tuân luật thiết bị/build trong `CLAUDE.md` của người dùng (vd máy thật thay simulator).
+**Tin worker:** worker đủ tốt để tin report. Muốn kiểm chứng một điểm thì resume và hỏi lại worker, không tự đọc code hay chạy lại lệnh. Tuân luật thiết bị/build trong global rules (`~/.agents/AGENTS.md`) và AGENTS.md của project.
 
 ## 0. Giữ context ngắn
 - Đọc report bằng output của script, không mở file report/log trừ khi output báo thiếu.
@@ -52,13 +81,13 @@ Scripts ở `~/.claude/skills/delegate/scripts/` (gọi tắt `$d`). Đọc refe
 - Hỏi người dùng (tối đa 3 câu) chỉ khi điểm mơ hồ làm đổi thiết kế.
 
 ## 2. Môi trường
-Codex: `python3 $d/codex_env.py <repo>` trước mỗi lần giao (không gọi model, ~1 giây; chi tiết trong `references/codex.md`). Dòng nào báo `THIẾU`, `KHÔNG CÓ`, `BLOCKED` hay `ĐÃ ĐỔI` thì xử lý trước khi giao. Antigravity: `ag status` (xem reference).
+Antigravity: `ag_env.py` đã chạy ở bước lập kế hoạch; giao tiếp sau > ~30 phút thì chạy lại (phần tĩnh chỉ in khi đổi). Ngay trước mỗi `ag ask`: `ag status` đúng cửa sổ, `idle`. Codex: `python3 $d/codex_env.py <repo>` và `python3 $d/plan.py <repo>` (quota Codex, thời gian run trước); dòng `THIẾU`, `KHÔNG CÓ`, `BLOCKED`, `ĐÃ ĐỔI` xử lý trước khi giao (`references/codex.md`).
 
 ## 3. Spec
 Lưu ở `.ai/specs/<slug>.md`, bằng ngôn ngữ người dùng, theo `references/spec-template.md`. Luật chung của worker (allowed-files, không commit, chỉ làm trong repo, format report) nằm trong `scripts/worker-rules.md` và được ghép tự động: **không viết lại trong spec**. Spec chỉ ghi cái riêng của task, đủ cụ thể để không phải đoán. Repo có gitnexus: ghi ở mục 0 của spec để worker dùng `impact`/`context` thay vì đọc rộng.
 
 ## 4. Chạy
-**Antigravity:** theo `references/antigravity.md` (gửi bằng `ag ask --no-wait`, chờ bằng `ag wait` chạy nền). Phần dưới là Codex.
+**Antigravity (mặc định):** theo `references/antigravity.md` (gửi bằng `ag ask --new --no-wait --model "<model bước 4>"`, chờ bằng `ag wait` chạy nền). Song song: mỗi phần một cửa sổ, gửi hết trong cùng một lượt, mỗi `ag wait` một lệnh Bash `run_in_background` riêng. Phần dưới là Codex.
 
 **Codex**, chạy bằng Bash `run_in_background` (Claude được báo khi tiến trình thoát):
 ```bash
@@ -66,8 +95,8 @@ zsh $d/t-run.sh <slug> <n>
 ```
 Output: dòng `CODEX_EXIT`, session, status, số test; `summary`; `usage` (turns, cached %, ctx); rồi mỗi mục một dòng. Đó là thứ duy nhất Claude cần đọc. Mỗi run thêm một dòng vào `.ai/specs/board.log`.
 - Báo người dùng model/effort đã dùng. Chỉ đổi CLI/model khi người dùng yêu cầu.
-- Máy thật dùng chung: trước khi worker chạy test trên máy, hỏi người dùng máy có đang dùng không. Một tiến trình test trên máy tại một thời điểm.
-- Các phần độc lập, không chồng file, mỗi phần đủ lớn: chạy song song theo `references/wave.md`.
+- Máy thật và simulator dùng chung chỉ qua hàng đợi `devlock` (skill `ios-test`): không cần hỏi người dùng, devlock tự chờ khi người dùng đang giữ máy.
+- Chạy theo cách đã chốt ở "Lập kế hoạch giao". `Chia N worker` không chung file: mỗi `t-run.sh` một lệnh Bash `run_in_background` riêng, gửi cùng một lượt. `Chia N trong 1 worker`: spec mục 4 ghi "mỗi <phần> một subagent spawn_agent, chạy song song; gộp kết quả vào <file>", allowed-files chỉ file gộp.
 
 ## 5. Trả lời câu hỏi của worker
 Khi `status=needs_answer`, **Claude tự trả lời** (worker kèm đề xuất cho từng câu; đồng ý thì chỉ cần xác nhận).
@@ -80,7 +109,7 @@ Khi `status=needs_answer`, **Claude tự trả lời** (worker kèm đề xuất
 ## 6. Nhận kết quả và review
 - Đủ để báo xong: `CODEX_EXIT=0`, `status=done`, không còn `open_questions`, `files_changed` nằm trong allowed-files (`git status --short` một lần), không có gì bị `git add`/commit (cả trong submodule).
 - Test: đọc dòng `tests` và `findings`. Ảnh lỗi trong `artifacts` chỉ xem khi cần phân loại và ít ảnh. UI test: đọc `summary.json`, không mở `report.html`.
-- **Review read-only** cho thay đổi nhiều file hoặc rủi ro: viết `.ai/specs/<slug>-review.md` (mục tiêu = thay đổi của `<slug>`, base so sánh, allowed-files, AC của spec gốc), chạy `MODE=review zsh $d/t-run.sh <slug>-review 1` (Codex, sandbox read-only, luật `scripts/review-rules.md`; author là Antigravity thì hỏi người dùng trước khi dùng Codex review). Có finding P0/P1: chép nguyên các dòng finding vào answer file và **resume author ngay** (cache còn ấm). Tối đa 2 vòng, sau đó báo người dùng. P2/P3: Claude lọc, báo kèm.
+- **Review read-only** cho thay đổi nhiều file hoặc rủi ro: viết `.ai/specs/<slug>-review.md` (mục tiêu = thay đổi của `<slug>`, base so sánh, allowed-files, AC của spec gốc), rồi chạy. Antigravity: chat mới, `gemini 4 hydrogen high`, prompt = `scripts/review-rules.md` + spec review + footer (không sửa file); Codex (chỉ khi worker là Codex): `MODE=review zsh $d/t-run.sh <slug>-review 1` (sandbox read-only). Có finding P0/P1: chép nguyên các dòng finding vào answer file và **resume author ngay** (cache còn ấm). Tối đa 2 vòng, sau đó báo người dùng. P2/P3: Claude lọc, báo kèm.
 - Kiểm chứng một điểm đáng ngờ: resume và hỏi ("AC-2 pass dựa trên gì? trả lời path:line"), không tự đọc code. Kết quả có thể chạy trên build cũ (phiên khác vừa sửa code): resume để chạy lại.
 - Chỉ đọc `.notes<n>.md`, log hay diff khi người dùng yêu cầu hoặc khi report mâu thuẫn mà hỏi lại không giải quyết được.
 - File đổi giữa hai lần kiểm trong khi worker đã thoát: có tiến trình khác đang sửa repo. Dừng lại, hỏi người dùng.

@@ -6,10 +6,11 @@ description: Drive the Antigravity desktop app's agent from the shell with the `
 # Antigravity desktop via `ag`
 
 `ag` drives the running Antigravity app over CDP and prints short plain text. Never use screenshots to read the app.
+A window can be split into panes, one chat each; with `AG_PANE=<id>` every command below acts on that pane only (see Parallel tasks).
 
 ## First call
-`ag status` → JSON: `state` (`idle` | `running` | `waiting-input`), open `conversation` (title ends with ` - <project>`), `model`, and an `ask` block when waiting.
-- `no CDP on 127.0.0.1:9222` → tell the user to quit Antigravity (Cmd+Q) and run `ag start`. Never quit the app yourself (unsaved work).
+`ag status` → JSON: `state` (`idle` | `idle-bg` | `running` | `waiting-input`; `idle-bg` = turn ended while this chat's background command (e.g. xcodebuild) or subagent still runs, shown in `bg`; `tasks` = the whole app's commands), open `conversation` (title ends with ` - <project>`), `model`, and an `ask` block when waiting.
+- `no CDP on 127.0.0.1:9222` or app not open → run `ag quit` then `ag start` yourself. `ag quit` refuses while any window runs or waits or an agent command runs; then tell the user instead of forcing it. Never quit the app another way (Cmd+Q, kill).
 - Breaks after an Antigravity update → `ag doctor`; a `FAIL` line names the broken selector in `SEL` in `ag.mjs`.
 
 ## Commands
@@ -17,14 +18,19 @@ description: Drive the Antigravity desktop app's agent from the shell with the `
 | --- | --- | --- |
 | `ag ask "<prompt>" [--new]` | send to the OPEN conversation (`--new`: fresh one in cwd's project), wait, print the reply | `## agent` + reply |
 | `ag ask ... --no-wait` | send and return | `sent` |
-| `ag wait [--timeout s]` | block until not running | `idle` / `waiting-input` + question |
+| `ag wait [--timeout s] [--no-bg]` | block until not running, through `idle-bg` and up to 90 s after it ends (the agent usually wakes) | `idle` / `waiting-input` + question |
 | `ag answer <n> ["text"]` / `ag answer skip` | answer the pending card (`1` allow once, last option = No + text) / dismiss it (= denied) | `ok` |
 | `ag last [-n 2]` | last n turns of the open conversation | turns |
-| `ag list [-n 10]` / `ag open <id>` / `ag new` | newest chats (short id, age like `6m` or `open`, title) / open one / new-chat page in cwd's project | |
+| `ag list [-n 10]` / `ag open <id>` / `ag new` | newest chats (short id, age like `6m` or `open`, title) / open one / new-chat page in cwd's project. In a split window both need `AG_PANE` and replace that pane's chat, layout kept | |
+| `ag panes [--new\|--open <chat id>\|--close]` | the window's panes / split off a new-chat pane (biggest pane, along its longer side, max 4) / same, loading an existing chat / close your pane (agent keeps working) | `6439F9C3/pane-2 idle <chat - project>` / `6439F9C3/pane-5` |
 | `ag project [<name\|path>]` | list projects (`[cwd]`, `[selected]`) / select one on the new-chat page | |
 | `ag model ["<name>" effort]` | list models / pick one, e.g. `ag model hydrogen high` | |
+| `ag quota` | account limits left (weekly, 5h) for Gemini and for Claude/GPT models, from the model menu's View Usage | `Gemini Models: Weekly limit 100% left, 5h limit 100% left` |
 | `ag usage [<id>]` | tokens of a chat from the app's local DB, no CDP (default: most recently active) | `turns= cached=% ctx=/limit age=m` |
+| `ag archive <id> [<id> …]` | archive old sidebar chats (restorable in the app); refuses one that is open in any window/pane or still working. Only chats you made or the user named | `archived <id> <title>` |
 | `ag stop` | stop the running agent | `stopped` / `not running` |
+| `ag quit` / `ag start` | quit the app when safe / open it with CDP | `quit` / `ok` |
+| `ag swarm` | Swarm board overview of the open swarm (tasks, blocked workers) | text |
 | `ag click "<text>"` | click any button in the conversation (fallback) | `clicked: …` |
 
 Errors print `ag: <reason>` on stderr and exit 1. `ask` refuses while the agent is `running` or `waiting-input`.
@@ -34,8 +40,16 @@ Run `ag` with cwd inside the repo you work on (`cd <repo> && ag …`). Projects 
 - `ag new` / `ag ask --new` select the project containing cwd (deepest match); none → `ag` creates one for cwd's git root. `--project <name|path>` overrides.
 - `ag ask` without `--new` refuses if the open chat belongs to another project. Do not use `--project keep` to push one repo's work into another's chat.
 
-## Parallel tasks: one window each
-Each Antigravity window runs its own agent. `ag windows --new` opens one and prints its id; `ag windows` lists them. Prefix commands with `AG_WINDOW=<id>` (default: first window). Each delegating Claude session keeps its own window id; never drive a window another session uses.
+## Parallel tasks: one pane each, in one window
+A window splits into panes, each with its own agent, so the user can watch every task side by side.
+- `ag panes --new` splits off a new-chat pane and prints its id (`6439F9C3/pane-5` = window/pane); it splits the biggest pane along its longer side (2 panes side by side, 4 = a 2x2 grid) and refuses past 4 panes: then `ag windows --new` and split that window.
+- Closing a pane or window never stops its agent: the chat keeps working and stays in the sidebar. `AG_PANE=<id> ag panes --close` closes your pane, `AG_WINDOW=<id> ag windows --close` a window (never the last); both print the chat ids.
+- `ag panes --open <chat id>` splits a pane the same way and loads that existing chat (even a running one) into it, printing the pane id; a chat already shown in a pane returns that pane. `AG_PANE=<id> ag open <chat id>` swaps the chat of a pane in place. So a task running in its own window moves over with: note its chat id (`ag list`), close the window, `AG_WINDOW=<shared> ag panes --open <chat id>`.
+- Done with a task (report read, no follow-up): close your pane to free the slot. Never close another session's pane or window.
+- A shared window still on the new-chat page has no panes: the first `ag panes --new` there hands out `<window>/pane-1` (send your first prompt soon: `ag ask --new`), later callers wait for that chat, then split.
+- Prefix every command with `AG_PANE=<id>` exactly as printed (it names the window too, so no `AG_WINDOW`); `ag panes` lists `<id> <state> <chat - project>`. Pane ids stay fixed while other panes open or close.
+- Each delegating Claude session keeps its own pane; never drive a pane another session uses. Several sessions may drive panes of one window at once: `ag` locks the window only while it types or opens a menu.
+- `idle-bg` comes from the pane's own chat (status line `bg`, e.g. "1 task running", "Waiting for subagent"), so other panes' commands never hold up `ag wait` or `ag ask`; `tasks` lists the whole app's commands for information only.
 
 ## Approvals
 `ask`/`wait` ending in `[state: waiting-input]` already show the question, command and numbered options; do not call `status` again.
@@ -55,7 +69,7 @@ Tell the user in one line: continued `<title>` or new chat, and why.
 User named one → use it. Continuing → keep the chat's model (a change breaks the cache); never change an open chat's model unasked. New chat → lowest tier that fits (Neon ≈ 2x Hydrogen):
 1. Easy (explain, summarize, rename, docs, obvious one-file edit) → `--model "gemini 4 hydrogen medium"`
 2. Normal, default (feature or known-cause fix in 1-3 files, tests, small UI) → `gemini 4 hydrogen high` (used when `--model` is omitted)
-3. Hard (many files, cross-file debugging, interface refactor, long implement-and-test) → `--model "orchestrator"` (planner Neon reads and plans, Hydrogen edits and tests; Google: near-Carbon results, 24% less quota). One agent, not parallel; planner/executor are set in the app (Settings > Models). Label not verified yet: if it fails, `ag model` lists names; fall back to `gemini 4 neon medium`
+3. Hard (many files, cross-file debugging, interface refactor, long implement-and-test) → `--model "orchestrator"` (planner Neon reads and plans, Hydrogen edits and tests; Google: near-Carbon results, 24% less quota). One agent, not parallel; planner/executor are set in the app (Settings > Models). Not offered (`ag model` lists names) → `gemini 4 neon medium`
 4. Very hard (unknown cause after a try, architecture, migration, concurrency, performance, security) → `--model "gemini 4 neon high"`
 
 - Use `ag ask --new --model "<name> <effort>" "…"`; a new chat never inherits the app's last model. Model unavailable → `ag model` to list, fall back to the default, tell the user.

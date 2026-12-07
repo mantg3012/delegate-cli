@@ -5,7 +5,7 @@ Mượn luật của Antigravity `/swarm`: coordinator không làm việc kỹ t
 ## Khi nào
 - ≥2 phần độc lập, không chung file sửa, mỗi phần là một task delegate bình thường.
 - File dùng chung (strings, project file, route, DI): giao cho **một** worker, hoặc để Claude sửa sau khi gộp.
-- Test trên máy thật: một tiến trình một lúc. Repo có wrapper khoá (vd lock file, exit "bận") thì dùng; không có thì cho worker build/test ở bước gộp, hoặc lần lượt.
+- Test trên máy thật hoặc simulator: chỉ qua `devlock run` (skill `ios-test`), hàng đợi tự xếp lượt; build-for-testing chạy ngoài lock nên các worker build song song được.
 
 ## Bước
 1. Hỏi người dùng nếu đĩa ít: mỗi worktree iOS build thêm vài GB DerivedData. `new` in dung lượng trống.
@@ -33,6 +33,19 @@ Mượn luật của Antigravity `/swarm`: coordinator không làm việc kỹ t
    zsh $d/t-wave.sh rm <wave> <name>
    ```
    `rm` từ chối nếu chưa collect hoặc worktree đổi sau lần collect cuối. Không xoá DerivedData; hỏi người dùng.
+
+## Antigravity (mặc định)
+Bước 1–4, 8–9 như trên (`new`, `collect`, `rm` không phụ thuộc worker). Thay bước 5–6 (`run`, `resume` chỉ dành cho Codex):
+1. Mỗi worker một pane trong cùng một cửa sổ: `ag panes --new` → ghi id đúng như in ra (`6439F9C3/pane-5`, đã gồm cửa sổ nên không cần `AG_WINDOW`). Tối đa 3 worker cùng lúc.
+2. Gửi, mỗi worker một lệnh (cùng một lượt), cwd là worktree để `ag` chọn/tạo project của worktree:
+   ```bash
+   cd ../<repo>-<wave>-<name> && AG_PANE=<pane> ag ask --new --no-wait --model "<model>" "$(cat $d/worker-rules.md; echo "Spec file: .ai/specs/<wave>-<name>.md"; cat .ai/specs/<wave>-<name>.md; echo; echo '<footer + schema như references/antigravity.md bước 3>')"
+   ```
+3. Chờ: mỗi worker một Bash `run_in_background`: `AG_PANE=<pane> ag wait --timeout 3000 && AG_PANE=<pane> ag last -n 1 --max-chars 2500`. Thêm tay một dòng vào `.ai/specs/<wave>.board` ở repo chính (`<name> <status> <tóm tắt>`).
+4. Trả lời: `AG_PANE=<pane> ag ask --no-wait "$(cat <repo chính>/.ai/specs/<wave>-<name>.answer<n>.txt)"`, rồi chờ như bước 3.
+5. Quyền "always allow" file theo đúng path: worktree là path mới nên agent có thể hỏi duyệt lại; duyệt theo luật `antigravity-desktop`.
+6. Máy thật/simulator: mọi test chạy qua `devlock run`, tự xếp hàng; build-for-testing chạy song song ngoài lock.
+7. Xong worker (đã đọc report, không còn follow-up): `AG_PANE=<pane> ag panes --close` để trả chỗ cho worker khác; chỉ đóng pane của mình. Đóng pane/cửa sổ không ngắt agent: cần xem lại thì `ag panes --open <chat id>`.
 
 ## Bẫy
 - Mỗi worktree là một path mới với Codex: `--trust` (đã có trong `t-run.sh`) thêm một mục `trust_level` vào `~/.codex/config.toml` mỗi lần.
