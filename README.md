@@ -41,10 +41,13 @@ Run `./install.sh` in this folder. Then run `ag quit && ag start` and `ag doctor
 ag status                       # idle | idle-bg | running | waiting-input, open conversation, model, bg (this chat's background work), tasks
 ag wait                         # waits through idle-bg (this chat's background command/subagent) + 90s grace; --no-bg to skip
 ag ask --new "Summarize README" # new chat in this folder's project, send, wait, print the reply
-ag ask --new --model "gemini 4 neon high" "…"  # new chats default to gemini 4 hydrogen high
+ag ask --new --model "gemini 4 neon medium" "…"  # new chats default to gemini 4 hydrogen high
 ag ask "Continue"               # send into the OPEN conversation (refused if it is another project's)
 ag ask --no-wait "..."          # send and return at once; later: ag wait
 ag steer "Use X instead"        # the busy agent reads it now; plain `ag steer` pushes prompts already queued (status: queued)
+ag lanes                        # every lane: state, model, files changed, devlock job, last test
+ag steer --all "Scope: X"       # every working lane of this repo
+ag wait --approve <file>        # approve once the commands listed in the file, stop at any other
 ag answer 1                     # approve the command the agent asks to run (1 = allow once)
 ag answer 4 "Don't, do X"       # reject, with a message for the agent
 ag answer skip                  # dismiss (the agent treats it as denied)

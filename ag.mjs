@@ -127,16 +127,16 @@ async function connect(pick = x => x.type === 'page' && /^https?:\/\/127\.0\.0\.
   const send = (method, params = {}) => new Promise(r => { pend.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   // Run fn(S, ...args) inside the page; fn must be self-contained. S holds SEL plus S.one/S.all,
   // which query inside AG_PANE's pane (else the whole window); menus and the sidebar stay on document.
-  const scoped = `(S => { const R = S.pane ? document.querySelector(\`\${S.paneEl}[data-pane-id="\${S.pane}"]\`) || (S.pane === 'pane-1' && !document.querySelector(S.paneEl) ? document : null) : document;
+  const scoped = pane => `(S => { const R = S.pane ? document.querySelector(\`\${S.paneEl}[data-pane-id="\${S.pane}"]\`) || (S.pane === 'pane-1' && !document.querySelector(S.paneEl) ? document : null) : document;
     const gone = () => { throw new Error('pane ' + S.pane + ' not found in this window (see ag panes)'); };
-    S.one = s => R ? R.querySelector(s) : gone(); S.all = s => R ? R.querySelectorAll(s) : gone(); return S; })(${JSON.stringify({ ...SEL, pane: PANE })})`;
-  const run = async (fn, ...args) => {
-    const m = await send('Runtime.evaluate', { expression: `(${fn})(${scoped},...${JSON.stringify(args)})`, returnByValue: true, awaitPromise: true });
+    S.one = s => R ? R.querySelector(s) : gone(); S.all = s => R ? R.querySelectorAll(s) : gone(); return S; })(${JSON.stringify({ ...SEL, pane })})`;
+  const runIn = pane => async (fn, ...args) => {
+    const m = await send('Runtime.evaluate', { expression: `(${fn})(${scoped(pane)},...${JSON.stringify(args)})`, returnByValue: true, awaitPromise: true });
     if (m.error) throw new Error(m.error.message);
     if (m.result.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description || m.result.exceptionDetails.text);
     return m.result.result.value;
   };
-  return { id: t.id, send, run, close: () => ws.close() };
+  return { id: t.id, send, run: runIn(PANE), runIn, close: () => ws.close() };
 }
 
 // Page-side helpers: serialized into the page, so they must be self-contained.
@@ -386,10 +386,20 @@ async function selectModel(c, words) {
 }
 
 
+// Neon High costs about twice Hydrogen, so it needs a chat where a cheaper model already failed.
+const isTopTier = name => /neon/i.test(name) && /\b(extra|high)\b/i.test(name);
+async function checkTier(c, name) {
+  if (!isTopTier(name)) return;
+  if (!o['after-fail']) die(`"${name}" needs --after-fail <chat id>: the chat where a cheaper model failed at this task. Start with "gemini 4 neon medium" or "${DEFAULT_MODEL}"`);
+  const known = await c.run((S, id) => [...document.querySelectorAll(S.convRow)].filter(r => r.dataset.cascadeId.startsWith(id)).length, o['after-fail'].toLowerCase());
+  if (known !== 1) die(`--after-fail ${o['after-fail']}: ${known || 'no'} chats in the sidebar match (see ag list)`);
+}
+
 // New chats get a known model, never whatever the new-chat page last had (it may be a costly one).
 const DEFAULT_MODEL = 'gemini 4 hydrogen high';
 async function newChat(c) {
   if (!PANE) await noSplit(c, 'ag new');
+  if (o.model !== 'keep') await checkTier(c, o.model || DEFAULT_MODEL);
   const p = targetProject(o.project);
   // a fresh pane from ag panes --new is already a new chat
   if (!(await c.run(S => !!S.one(S.project)))) {
@@ -398,8 +408,86 @@ async function newChat(c) {
     await sleep(800);
   }
   if (p) await selectProject(c, p.name);
+  if (o.model === 'keep') await checkTier(c, await c.run(S => S.one(S.model)?.innerText.trim() || ''));
   const m = o.model === 'keep' ? null : await selectModel(c, (o.model || DEFAULT_MODEL).split(/\s+/));
   return `project: ${p?.name ?? 'unchanged'}, model: ${m ?? 'unchanged'}`;
+}
+
+// ag wait --approve <file>: one regex per line, each matched against the whole command. Shell operators never pass,
+// so a loose pattern cannot let a second command through.
+const readPatterns = f => readFileSync(f, 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => new RegExp(`^(?:${l})$`));
+const approvable = (cmd, patterns) => !!cmd && !/[;&|<>`$\\\n\r]/.test(cmd) && patterns.some(p => p.test(cmd));
+async function approveOnce(c, command) {
+  const free = await lockWindow(c.id);
+  try {
+    // checked again inside the page: the card may have changed since it was read
+    const r = await c.run((S, command) => {
+      const card = S.one(S.ask), radio = card?.querySelector('input[type=radio]');
+      if (!radio || card.querySelector(S.askTarget)?.value.trim() !== command) return 'the question changed';
+      const label = radio.closest('label')?.innerText || '';
+      if (!/this time|once/i.test(label) || /always/i.test(label)) return `option 1 is not "once": ${label.trim()}`;
+      radio.click(); return 'ok';
+    }, command);
+    if (r !== 'ok') return r;
+    await sleep(200);
+    await c.run((S, command) => { const card = S.one(S.ask); if (card?.querySelector(S.askTarget)?.value.trim() === command) card.querySelector(S.askSubmit)?.click(); }, command);
+    for (let i = 0; i < 20; i++) { await sleep(250); if ((await c.run(S => S.one(S.ask)?.querySelector(S.askTarget)?.value.trim())) !== command) return 'ok'; }
+    return 'the card stayed open';
+  } finally { free(); }
+}
+
+// Every open pane of every window, with the folder its project works in. A lane is a linked git worktree.
+async function lanes() {
+  const out = [], all = projects();
+  for (const w of await appWindows()) {
+    const c = await connect(x => x.id === w.id);
+    try {
+      const ids = await c.run(S => [...document.querySelectorAll(S.paneEl)].map(p => p.dataset.paneId));
+      for (const id of ids.length ? ids : ['']) {
+        const s = await fullState({ run: c.runIn(id) });
+        const dir = all.filter(p => s.conversation.endsWith(' - ' + p.name)).sort((a, b) => b.name.length - a.name.length)[0]?.dirs[0];
+        const [own, common] = dir ? git(dir, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir').split('\n') : [];
+        out.push({ ...s, at: `${w.id.slice(0, 8)}/${id || 'pane-1'}`, dir, repo: common, lane: !!own && own !== common });
+      }
+    } finally { c.close(); }
+  }
+  return out;
+}
+const ago = ms => ms < 5400000 ? `${Math.round(ms / 60000)} min` : `${Math.round(ms / 3600000)} h`;
+function lastTest(dir) {
+  const root = join(dir, '.ai/artifacts');
+  let runs; try { runs = readdirSync(root).map(d => join(root, d, 'devlock-result.txt')).filter(existsSync); } catch { return; }
+  const newest = runs.map(f => [statSync(f).mtimeMs, f]).sort((a, b) => b[0] - a[0])[0];
+  return newest && `${readFileSync(newest[1], 'utf8').split('\n')[0]} (${ago(Date.now() - newest[0])} ago)`;
+}
+async function printLanes() {
+  let queue = ''; try { queue = execFileSync('devlock', ['status'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
+  for (const l of await lanes()) {
+    const name = l.dir ? basename(l.dir) : 'no project', title = l.conversation.split(' - ')[0].slice(0, 60);
+    const changed = l.dir ? git(l.dir, 'status', '--short').split('\n').filter(Boolean).length : 0;
+    console.log([`${l.at}`, l.state, name, title, l.model, `${changed} files changed`, l.queued && `${l.queued} unread`].filter(Boolean).join(' · '));
+    if (l.ask) console.log(`  asks: ${(l.ask.command || l.ask.question || '').slice(0, 200)}`);
+    for (const q of queue.split('\n').filter(q => q.includes(`[${name}]`))) console.log(`  ${q.trim()}`);
+    const t = l.dir && lastTest(l.dir); if (t) console.log(`  last: ${t}`);
+  }
+}
+// Reaches the working lanes of the repository in the current folder, never a chat of another project or the main checkout.
+async function steerAll(text) {
+  if (!text) die('steer --all needs a prompt');
+  const repo = git(process.cwd(), 'rev-parse', '--path-format=absolute', '--git-common-dir');
+  if (!repo) die('steer --all must run inside the repository whose lanes it reaches');
+  const mine = (await lanes()).filter(l => l.lane && l.repo === repo);
+  if (!mine.length) die('no open lane of this repository (see ag lanes)');
+  let failed = 0;
+  for (const l of mine) {
+    const name = `${l.at} ${basename(l.dir)}`;
+    if (l.state !== 'running' && l.state !== 'idle-bg') { console.log(`skipped ${name}: ${l.state}`); continue; }
+    try {
+      execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'steer', '--project', l.dir, '--', text], { cwd: l.dir, env: { ...process.env, AG_WINDOW: '', AG_PANE: l.at }, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' });
+      console.log(`sent ${name}`);
+    } catch (e) { failed++; console.log(`FAILED ${name}: ${(e.stderr || e.message).trim()}`); }
+  }
+  process.exit(failed ? 1 : 0);
 }
 
 const askText = s => s.ask ? `\n${s.ask.question}${s.ask.command ? `\n$ ${s.ask.command}` : ''}\n${s.ask.options.join('\n')}\n(reply with: ag answer <n>)` : '';
@@ -415,7 +503,8 @@ function parse(argv) {
   const o = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (['--new', '--no-wait', '--json', '--queue', '--no-bg', '--close'].includes(a)) o[a.slice(2)] = true;
+    if (a === '--') { o._.push(...argv.slice(i + 1)); break; }
+    if (['--new', '--no-wait', '--json', '--queue', '--no-bg', '--close', '--all'].includes(a)) o[a.slice(2)] = true;
     else if (a.startsWith('--') || a === '-n') o[a.replace(/^-+/, '')] = argv[++i];
     else o._.push(a);
   }
@@ -435,7 +524,10 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
                                  --queue also sends while the agent works: the prompt waits in the app's queue until then
   ag steer ["<prompt>"]          send a prompt the working agent reads now, not after its turn or commands end;
                                  without a prompt: "Send now" for everything already queued (status shows queued: n)
-  ag wait [--timeout 600] [--no-bg]  wait until the agent stops running; also waits through idle-bg and
+  ag steer --all "<prompt>"       the same for every working lane (linked worktree) of the repo in this folder;
+                                 only for the coordinator that owns all of them
+  ag lanes                       every open pane: state, folder, model, files changed, unread prompts, devlock job, last test
+  ag wait [--timeout 600] [--no-bg] [--approve <file>]  wait until the agent stops running; also waits through idle-bg and
                                  90s after the last task exits (the agent usually wakes up); --no-bg returns on plain idle
   ag last [-n 2] [--max-chars 4000]   print the last n turns
   ag list [-n 10]                newest n sidebar conversations (short id, age since last activity or "open", title)
@@ -569,6 +661,15 @@ if (cmd === 'windows' && !o.new && !o.close) {
   console.log((await appWindows()).map(x => `${x.id.slice(0, 8)}\t${x.title.replace(/ - Antigravity$/, '')}`).join('\n'));
   process.exit(0);
 }
+if (cmd === 'approve' && 'selftest' in o) {
+  const ok = [/^(?:devlock test( --only \w+(\/\w+){0,2})+)$/], yes = 'devlock test --only A/B';
+  const bad = ['devlock test --only A/B; rm x', 'devlock test --only A/B\nrm x', 'x devlock test --only A/B', 'devlock test --only $(x)', '', undefined];
+  if (!approvable(yes, ok) || bad.some(b => approvable(b, ok)) || approvable('ls; rm x', [/^(?:.*)$/])) die('selftest failed');
+  if (!isTopTier('gemini 4 neon high') || !isTopTier('Gemini 4 Neon Extra High') || isTopTier('gemini 4 neon medium') || isTopTier('gemini 4 hydrogen high') || isTopTier('orchestrator high')) die('model selftest failed');
+  console.log('selftest OK'); process.exit(0);
+}
+if (cmd === 'lanes') { await printLanes(); process.exit(0); }
+if (cmd === 'steer' && o.all) await steerAll(o._.slice(1).join(' '));
 const c = await connect();
 // raw evaluate: c.run itself throws when the pane is missing
 if (PANE && !(await c.send('Runtime.evaluate', { expression: `!!document.querySelector('${SEL.paneEl}[data-pane-id="${PANE}"]') || ('${PANE}' === 'pane-1' && !document.querySelector('${SEL.paneEl}'))`, returnByValue: true })).result.result.value) die(`pane ${PANE} not found in this window (see ag panes)`);
@@ -745,8 +846,17 @@ try {
     }
 
     case 'wait': {
-      const s = await waitIdle(c, timeout, !o['no-bg']);
-      console.log(s.state + (s.tasks ? ` [${s.tasks.join(', ')}]` : '') + (s.timeout ? ' (timed out)' : '') + askText(s));
+      const patterns = o.approve ? readPatterns(o.approve) : [], end = Date.now() + timeout * 1000;
+      let s, note = '';
+      for (;;) {
+        s = await waitIdle(c, Math.max(1, (end - Date.now()) / 1000), !o['no-bg']);
+        const command = s.ask?.command?.trim();
+        if (s.state !== 'waiting-input' || s.timeout || !approvable(command, patterns)) break;
+        const r = await approveOnce(c, command);
+        if (r !== 'ok') { s = await fullState(c); note = `\nnot approved: ${r}`; break; }
+        console.log(`approved once: ${command}`);
+      }
+      console.log(s.state + (s.tasks ? ` [${s.tasks.join(', ')}]` : '') + (s.timeout ? ' (timed out)' : '') + askText(s) + note);
       break;
     }
 
@@ -839,7 +949,7 @@ try {
 
     case 'quota': await quota(c); break;
 
-    case 'model': { const m = await selectModel(c, o._.slice(1)); if (m) console.log(m); break; }
+    case 'model': { await checkTier(c, o._.slice(1).join(' ')); const m = await selectModel(c, o._.slice(1)); if (m) console.log(m); break; }
 
     case 'stop': {
       const ok = await c.run(S => { const b = S.one(S.stop); if (b) b.click(); return !!b; });

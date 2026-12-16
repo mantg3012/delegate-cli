@@ -18,7 +18,7 @@ FAQ Antigravity (https://antigravity.google/docs/faq/, đọc 2026-11-26) ghi d�
    ```
    Footer này quan trọng: không có nó agent hay dò môi trường (một repo khác đo được 1,6M → 36k token cho cùng việc).
 4. Chờ bằng Bash `run_in_background`: `ag wait --timeout 3000`, rồi `ag last -n 1 --max-chars 2500`. Đó là report JSON, đọc thẳng. Nếu `idle` mà tin cuối không phải JSON, xem mục "Bẫy" trước khi nhắc.
-5. `waiting-input` (agent xin chạy lệnh): output đã kèm lệnh; duyệt bằng `ag answer <n>` theo luật của skill `antigravity-desktop`, rồi quay lại bước 4. MCP tool của Antigravity mặc định cũng hỏi duyệt.
+5. `waiting-input` (agent xin chạy lệnh): output đã kèm lệnh; duyệt bằng `ag answer <n>` theo luật của skill `antigravity-desktop`, rồi quay lại bước 4. Để khỏi trông: `ag wait --approve <skill delegate>/references/approve-ios.txt` tự duyệt một lần các lệnh `devlock` an toàn, gặp lệnh khác thì dừng và báo. MCP tool của Antigravity mặc định cũng hỏi duyệt.
 6. Trả lời `needs_answer` / resume: trước hết `ag usage <id>`: `age` > ~15 phút và `ctx` lớn thì cache đã nguội, cân nhắc new chat với tóm tắt ngắn (luật "New chat or continue" của skill). Continue: chạy song song thì pane của worker vẫn giữ chat, gửi thẳng bằng `AG_PANE=<pane>`; không split mà cửa sổ đang mở hội thoại khác thì `ag open <id>` trước, rồi `ag ask --no-wait "$(cat .ai/specs/<slug>.answer<n>.txt)"` và quay lại bước 4.
 
 ## Bẫy (đo được 2026-11-30, Orchestrator Gemini 4 Neon High)
@@ -38,7 +38,7 @@ FAQ Antigravity (https://antigravity.google/docs/faq/, đọc 2026-11-26) ghi d�
 ## Swarm
 1. Preset AUTO trước (bước 1 của SKILL.md), để ít câu hỏi quyền.
 2. Gửi: `ag ask --new --no-wait --model "<model>" "/swarm $(cat <brief>)"`, ghi id hội thoại (`ag list -n 3`). Chat này thành coordinator.
-   Model swarm (người dùng, 2026-12-07): chỉ `gemini 4 neon medium` hoặc `gemini 4 neon high`; Orchestrator cũng vậy: `orchestrator medium` / `orchestrator high`, không bao giờ `extra` (`--model "orchestrator"` không kèm effort ra Extra High). Brief ghi cùng model đó cho mọi worker.
+   Model swarm (người dùng, 2026-12-07): chỉ `gemini 4 neon medium` hoặc `gemini 4 neon high` (cần `--after-fail`); Orchestrator cũng vậy: `orchestrator medium` / `orchestrator high`, không bao giờ `extra` (`--model "orchestrator"` không kèm effort ra Extra High). Brief ghi cùng model đó cho mọi worker.
 3. Theo dõi tới khi xong, không bỏ giữa chừng. Lặp: `ag wait --timeout 3000` (Bash `run_in_background`), rồi:
    - `waiting-input`: câu hỏi quyền của worker hiện trong chat coordinator; duyệt bằng `ag answer` theo luật của skill `antigravity-desktop`, rồi `ag wait` lại.
    - `idle`: `ag swarm` đọc board. Còn task chưa xong hoặc worker `Blocked` → đọc `ag last -n 1`, trả lời coordinator nếu nó hỏi, rồi `ag wait` lại. Mọi task xong → đọc report.

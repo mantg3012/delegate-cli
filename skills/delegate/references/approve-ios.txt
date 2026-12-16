@@ -1,0 +1,5 @@
+# Commands `ag wait --approve` may answer "once" for. One regex per line, matched against the whole command.
+# Never add a command that can run another one (devlock run, zsh, python3, xcrun).
+devlock (status|result)
+devlock build( --on (device|sim))?( --low)?( --who \w+)?
+devlock test( --only '?\w+(/\w+){0,2}(\(\))?'?| --failed| --all| --on (auto|device|phone|fold)| --max \d{1,2}| --low| --shots| --who \w+)+

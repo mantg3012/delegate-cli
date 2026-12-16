@@ -18,6 +18,8 @@ A window can be split into panes, one chat each; with `AG_PANE=<id>` every comma
 | --- | --- | --- |
 | `ag ask "<prompt>" [--new]` | send to the OPEN conversation (`--new`: fresh one in cwd's project), wait, print the reply | `## agent` + reply |
 | `ag ask ... --no-wait` | send and return | `sent` |
+| `ag lanes` | every open pane of every window: state, folder, model, files changed, unread prompts, devlock job, last test |
+| `ag steer --all "<prompt>"` | one message to every working lane (linked worktree) of the repo in the current folder; idle lanes are skipped and listed. Only for the coordinator that owns every working lane of that repo; otherwise steer each of your own lanes |
 | `ag steer ["<prompt>"]` | correct or inform an agent that is `running` or `idle-bg`: it reads the prompt now and its background commands keep running. Without a prompt: pushes everything queued (`queued` in `ag status`). `ag ask --queue` leaves the prompt waiting until the turn and its commands end | `sent now` |
 | `ag wait [--timeout s] [--no-bg]` | block until not running, through `idle-bg` and up to 90 s after it ends (the agent usually wakes) | `idle` / `waiting-input` + question |
 | `ag answer <n> ["text"]` / `ag answer skip` | answer the pending card (`1` allow once, last option = No + text) / dismiss it (= denied) | `ok` |
@@ -57,6 +59,7 @@ A window splits into panes, each with its own agent, so the user can watch every
 - `ag answer 1` (once) only for what the user's request clearly covers. Destructive, outside the project, credentials, or network beyond the task → show the user the command and ask first.
 - Never pick `2`/`3` (always allow) yourself; if a harmless tool keeps asking, tell the user they can choose it in the app.
 - Then `ag wait`, then `ag last -n 1` for the reply.
+- `ag wait --approve <file>` picks option 1 for commands that match a line (regex, whole command) of the file and stops at any other; shell operators never match. Put in it only commands the task assigned, never one that runs another command (`devlock run`, `zsh`).
 
 ## New chat or continue
 Decide before every `ask`. A new chat costs ~17k tokens to start plus re-reading files; continuing reuses Gemini's prompt cache (~15 min, per model, not guaranteed), but unrelated history makes every later turn dearer.
@@ -71,7 +74,7 @@ User named one → use it. Continuing → keep the chat's model (a change breaks
 1. Easy (explain, summarize, rename, docs, obvious one-file edit) → `--model "gemini 4 hydrogen medium"`
 2. Normal, default (feature or known-cause fix in 1-3 files, tests, small UI) → `gemini 4 hydrogen high` (used when `--model` is omitted)
 3. Hard (many files, cross-file debugging, interface refactor, long implement-and-test) → `--model "orchestrator"` (planner Neon reads and plans, Hydrogen edits and tests; Google: near-Carbon results, 24% less quota). One agent, not parallel; planner/executor are set in the app (Settings > Models). Not offered (`ag model` lists names) → `gemini 4 neon medium`
-4. Very hard (unknown cause after a try, architecture, migration, concurrency, performance, security) → `--model "gemini 4 neon high"`
+4. Very hard, and a cheaper model already failed at it → `--model "gemini 4 neon high" --after-fail <that chat's id>`; `ag` refuses Neon High without it
 
 - Use `ag ask --new --model "<name> <effort>" "…"`; a new chat never inherits the app's last model. Model unavailable → `ag model` to list, fall back to the default, tell the user.
 - Say which tier and why in one line. A tier-1/2 task that fails or gets stuck → retry once a tier up in a new chat.
