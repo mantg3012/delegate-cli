@@ -5,7 +5,14 @@ Mượn luật của Antigravity `/swarm`: coordinator không làm việc kỹ t
 ## Khi nào
 - ≥2 phần độc lập, không chung file sửa, mỗi phần là một task delegate bình thường.
 - File dùng chung (strings, project file, route, DI): giao cho **một** worker, hoặc để Claude sửa sau khi gộp.
-- Test trên máy thật hoặc simulator: chỉ qua `devlock run` (skill `ios-test`), hàng đợi tự xếp lượt; build-for-testing chạy ngoài lock nên các worker build song song được.
+- Test trên máy thật hoặc simulator: chỉ qua `devlock run` (skill `ios-test`), hàng đợi tự xếp lượt; build qua `$d/build-queue.sh`, mỗi lúc một build.
+
+## Worktree cố định (ưu tiên khi repo đã có)
+Repo iOS giữ tối đa 4 worktree `../<repo>-<name>` giữa các đợt, để build tăng dần (đo 2026-12-16: 0,1–0,5 phút, so với 2,6–3,8 phút khi build nguội). Đầu đợt, mỗi lane một lệnh, khi lane không còn chat nào chạy:
+```bash
+zsh $d/t-wave.sh next lane <name>
+```
+Gộp bằng `collect lane <name>`. Không `rm`. `new` chỉ dùng khi chưa có worktree cố định hoặc cần thêm lane.
 
 ## Bước
 1. Hỏi người dùng nếu đĩa ít: mỗi worktree iOS build thêm vài GB DerivedData. `new` in dung lượng trống.
@@ -44,7 +51,7 @@ Bước 1–4, 8–9 như trên (`new`, `collect`, `rm` không phụ thuộc wor
 3. Chờ: mỗi worker một Bash `run_in_background`: `AG_PANE=<pane> ag wait --timeout 3000 && AG_PANE=<pane> ag last -n 1 --max-chars 2500`. Thêm tay một dòng vào `.ai/specs/<wave>.board` ở repo chính (`<name> <status> <tóm tắt>`).
 4. Trả lời: `AG_PANE=<pane> ag ask --no-wait "$(cat <repo chính>/.ai/specs/<wave>-<name>.answer<n>.txt)"`, rồi chờ như bước 3.
 5. Quyền "always allow" file theo đúng path: worktree là path mới nên agent có thể hỏi duyệt lại; duyệt theo luật `antigravity-desktop`.
-6. Máy thật/simulator: mọi test chạy qua `devlock run`, tự xếp hàng; build-for-testing chạy song song ngoài lock.
+6. Máy thật/simulator: mọi test chạy qua `devlock run`, tự xếp hàng; build qua `$d/build-queue.sh`, mỗi lúc một build.
 7. Xong worker (đã đọc report, không còn follow-up): `AG_PANE=<pane> ag panes --close` để trả chỗ cho worker khác; chỉ đóng pane của mình. Đóng pane/cửa sổ không ngắt agent: cần xem lại thì `ag panes --open <chat id>`.
 
 ## Bẫy

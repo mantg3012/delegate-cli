@@ -5,6 +5,8 @@
 #   t-wave.sh resume <wave> <name> <n>  t-resume.sh với .ai/specs/<wave>-<name>.answer<n>.txt của repo chính
 #   t-wave.sh collect <wave> <name>     chép spec/log/report về, áp thay đổi của worker vào working tree chính (3-way)
 #   t-wave.sh rm <wave> <name>          xoá worktree, chỉ khi đã collect và worktree không đổi sau đó
+#   t-wave.sh next lane <name> [--merged]  worktree cố định ../<repo>-<name>: về code hiện tại của repo chính, giữ .ai/ và derived data;
+#                                       từ chối khi chưa collect (--merged: đã gộp tay). collect dùng wave `lane` như thường
 #   t-wave.sh --selftest
 # Board chung: .ai/specs/<wave>.board ở repo chính (mỗi run/resume một dòng).
 # File gitignored cần trong worktree (docs, scheme, AGENTS.md...): liệt kê trong .ai/wave.copy, mỗi dòng một path.
@@ -35,6 +37,17 @@ if [[ $1 == --selftest ]]; then
   if zsh $d/t-wave.sh rm w1 x >/dev/null 2>&1; then exit 1; fi   # đổi sau collect: phải từ chối
   zsh $d/t-wave.sh collect w1 x >/dev/null; zsh $d/t-wave.sh rm w1 x >/dev/null
   [[ ! -d ../r-w1-x ]] && ! git rev-parse -q --verify refs/delegate/w1 >/dev/null
+  # worktree cố định: next giữ file gitignored, từ chối khi chưa gộp
+  git worktree add -q --detach ../r-l1; mkdir -p ../r-l1/.ai/dd; print warm > ../r-l1/.ai/dd/x
+  zsh $d/t-wave.sh next lane l1 >/dev/null
+  [[ $(cat ../r-l1/a.txt) == $(cat a.txt) && -f ../r-l1/w.txt && $(cat ../r-l1/.ai/dd/x) == warm ]]
+  print lanework >> ../r-l1/a.txt; print junk > ../r-l1/j.txt
+  if zsh $d/t-wave.sh next lane l1 >/dev/null 2>&1; then exit 1; fi
+  zsh $d/t-wave.sh collect lane l1 >/dev/null; [[ $(tail -1 a.txt) == lanework && -f j.txt ]]
+  zsh $d/t-wave.sh next lane l1 >/dev/null
+  print lost > ../r-l1/k.txt; zsh $d/t-wave.sh next lane l1 --merged >/dev/null
+  [[ ! -f ../r-l1/k.txt ]] && grep -q lost .ai/specs/lane-l1.before-next.patch
+  if zsh $d/t-wave.sh rm lane l1 >/dev/null 2>&1; then exit 1; fi
   print "selftest OK"; exit 0
 fi
 
@@ -42,10 +55,12 @@ main=$(git rev-parse --show-toplevel) || exit 1
 cd $main && mkdir -p .ai/specs || exit 1
 cmd=$1 wave=$2 w=$3
 [[ -n $wave ]] || { sed -n '2,10p' ${0:A}; exit 1; }
-wt() { print -r -- "${main:h}/${main:t}-$wave-$1"; }
+# đợt "lane" = worktree cố định <repo>-<name>, dùng lại giữa các đợt (giữ derived data)
+wt() { [[ $wave == lane ]] && print -r -- "${main:h}/${main:t}-$1" || print -r -- "${main:h}/${main:t}-$wave-$1"; }
 base=$(git rev-parse -q --verify refs/delegate/$wave)
 p=$(wt $w) slug=$wave-$w
 board=$main/.ai/specs/$wave.board
+[[ $wave == lane && -d $p ]] && base=$(git -C $p rev-parse HEAD)
 need_wt() { [[ -n $base && -d $p ]] || { echo "Không có worktree $p của đợt $wave"; exit 1; }; }
 
 case $cmd in
@@ -105,7 +120,21 @@ case $cmd in
     if (( rc )); then echo "CONFLICT: sửa marker trong các file trên, rồi chạy lại collect (không áp lại patch)"; exit $rc; fi
     print $tree > .ai/specs/$slug.collected
     echo "đã gộp $w (patch: $patch)" ;;
+  next)
+    [[ $wave == lane && -n $w && -d $p ]] || { echo "next chỉ dùng cho worktree cố định có sẵn: next lane <name>"; exit 1; }
+    [[ $(git -C $p rev-parse --path-format=absolute --git-common-dir) == $(git rev-parse --path-format=absolute --git-common-dir) && $p != $main ]] || { echo "$p không phải worktree của $main"; exit 1; }
+    old=$(cd $p && snap) || exit 1
+    if [[ $old != $(git -C $p rev-parse 'HEAD^{tree}') && $old != $(cat .ai/specs/$slug.collected 2>/dev/null) && $4 != --merged ]]; then
+      echo "$w còn thay đổi chưa collect: không đổi. Đã gộp tay rồi thì thêm --merged"; exit 1
+    fi
+    git diff --binary $(git -C $p rev-parse HEAD) $old > .ai/specs/$slug.before-next.patch || exit 1
+    tree=$(snap) && new=$(git commit-tree $tree -p HEAD -m "delegate lane $w base") || exit 1
+    # checkout chỉ ghi file khác nhau; clean không đụng file gitignored nên .ai/dd-* còn nguyên
+    git -C $p checkout -q -f --detach $new && git -C $p clean -fdq || exit 1
+    print $tree > .ai/specs/$slug.applied; rm -f .ai/specs/$slug.collected
+    echo "$w → $p ở code mới; bản cũ: .ai/specs/$slug.before-next.patch" ;;
   rm)
+    [[ $wave == lane ]] && { echo "worktree cố định: dùng next, không rm"; exit 1; }
     need_wt
     [[ -f .ai/specs/$slug.collected ]] || { echo "Chưa collect $w: không xoá (sẽ mất thay đổi)"; exit 1; }
     [[ $(cd $p && snap) == $(cat .ai/specs/$slug.collected) ]] || { echo "$w đổi sau lần collect cuối: collect lại trước"; exit 1; }

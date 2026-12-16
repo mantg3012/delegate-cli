@@ -20,6 +20,19 @@ for s in antigravity-desktop delegate; do
   ln -sfn "$DIR/skills/$s" "$T"
 done
 
+# Antigravity: every new chat gets ~/.agents/local.md and the memory indexes (it does not inline @path imports)
+python3 - "$HOME/.gemini/config/hooks.json" "/usr/bin/python3 '$DIR/skills/delegate/scripts/ag_context.py'" <<'EOF'
+import json, os, sys
+path, command = sys.argv[1:]
+hooks = json.load(open(path)) if os.path.exists(path) else {}
+hooks["agent-context"] = {"SessionStart": [{"type": "command", "command": command, "timeout": 10}]}
+os.makedirs(os.path.dirname(path), exist_ok=True)
+with open(path + ".tmp", "w") as f:
+    json.dump(hooks, f, indent=2)
+    f.write("\n")
+os.replace(path + ".tmp", path)
+EOF
+
 RC="$HOME/.zshrc"
 if ! grep -qs '\.local/bin' "$RC"; then
   echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$RC"

@@ -4,7 +4,7 @@
 Dùng: ag_env.py <repo> [--full] | --selftest
 Phần động (app, quota, máy thật, git) luôn in. Phần tĩnh (rules, skills, MCP, quyền, hooks)
 in đầy đủ lần đầu, sau đó chỉ in phần đổi so với snapshot trước.
-Dòng cần xử lý trước khi giao bắt đầu bằng THIẾU / BẬN / THẤP / KHÔNG CÓ.
+Dòng cần xử lý trước khi giao bắt đầu bằng THIẾU / BẬN / THẤP / KHÔNG CÓ / LUẬT.
 """
 import difflib
 import hashlib
@@ -13,6 +13,8 @@ import pathlib
 import re
 import subprocess
 import sys
+
+from ag_context import rule_warnings
 
 HOME = pathlib.Path.home()
 CFG = HOME / ".gemini" / "config"
@@ -109,6 +111,9 @@ def dynamic_lines(repo):
         line = next((l for l in dev.splitlines() if udid.group(0) in l), "")
         state = "available" if ("available (paired)" in line or " connected " in line) else (re.sub(r"\s+", " ", line)[:90] or "không thấy")
         out.append(f"{'máy thật' if state == 'available' else 'KHÔNG CÓ máy thật'}: {udid.group(0)} {state}")
+    rc, wts = run(["git", "worktree", "list", "--porcelain"], cwd=repo)
+    trees = [l[9:] for l in wts.splitlines() if l.startswith("worktree ")] if rc == 0 else [str(repo)]
+    out += [f"LUẬT: {w}" for t in trees for w in rule_warnings(t)]
     rc, g = run(["git", "status", "--short"], cwd=repo)
     out.append(f"git: {len(g.splitlines()) if rc == 0 and g else 0} file đang đổi" if rc == 0 else "git: không phải repo")
     return out
