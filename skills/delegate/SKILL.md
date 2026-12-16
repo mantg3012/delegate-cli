@@ -22,7 +22,7 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
    - `THIẾU app/CDP` hoặc `PRESET` (preset quyền không phải AUTO) → tự chạy `ag quit && python3 $d/ag_preset.py auto && ag start`. `ag quit` từ chối khi app còn chạy việc: chờ xong rồi chạy lại, hoặc báo người dùng; không thoát app cách khác. App đang chạy thì không sửa file preset (app ghi đè).
    - `BẬN` → app đang chạy việc khác: chờ, hoặc mở pane riêng (`ag panes --new`, dùng `AG_PANE=<id>`), không gửi vào chat của người khác.
    - `THẤP` → quota còn < 20%: xem bước 4.
-   - `KHÔNG CÓ máy thật` mà task cần build/test → giao build/test trên simulator qua `devlock run sim` (skill `ios-test`), báo người dùng, kết quả ghi simulator-verified; phần cần phần cứng (performance, camera, Vision) vào pending list. AGENTS.md của project cấm simulator → báo người dùng, không giao phần build/test.
+   - `KHÔNG CÓ máy thật` mà task cần build/test → giao build/test trên simulator qua `devlock test` (skill `ios-test`, tự xuống simulator khi project cho phép), báo người dùng, kết quả ghi simulator-verified; phần cần phần cứng (performance, camera, Vision) vào pending list. AGENTS.md của project cấm simulator → báo người dùng, không giao phần build/test.
    - `LUẬT:` → `AGENTS.md` của repo hoặc worktree thiếu, cũ hoặc quá 24.000 byte (Antigravity cắt phần cuối): worktree cũ thì chép `AGENTS.md` từ checkout chính; quá dài thì báo người dùng để rút gọn.
    - `THIẾU SKILL.md` / MCP `chưa kết nối lần nào` mà task cần → báo người dùng trước khi giao.
    Preset mặc định của worker là `AUTO` (người dùng, 2026-11-30). Lệnh vẫn hỏi duyệt thì worker dừng ở `waiting-input` cho tới khi duyệt (bước 5 của reference).
@@ -35,7 +35,7 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
    | Dễ: giải thích, tóm tắt, docs, đổi tên, sửa 1 file rõ chỗ | `gemini 4 hydrogen medium` |
    | Bình thường: feature/fix rõ nguyên nhân 1–3 file, viết test, UI nhỏ, research đọc nhiều file | `gemini 4 hydrogen high` |
    | Khó: nhiều file, debug chéo file, refactor interface, implement + test dài | `gemini 4 neon medium`; `orchestrator high` chỉ khi cần tự chia việc, không bao giờ để mặc định Extra High |
-   | Rất khó: chưa rõ nguyên nhân sau 1 lần thử, kiến trúc, migration, concurrency, performance, bảo mật | `gemini 4 neon high` |
+   | Rất khó: phần đã hỏng một lần ở model thấp hơn (hay gặp: kiến trúc, migration, concurrency, performance, bảo mật; các việc này bắt đầu từ `gemini 4 neon medium`) | `gemini 4 neon high --after-fail <chat đã hỏng>` |
    Gemini `THẤP`: dùng quota riêng của Claude/GPT trong Antigravity: `claude sonnet 5.5 high` thay cho Hydrogen/Orchestrator, `claude opus 5.5 high` thay cho Neon. Cả hai family thấp: báo người dùng (chờ reset, hoặc Claude tự làm phần nhỏ). Phần tier 1–2 thất bại hoặc kẹt → thử lại một lần ở tier trên, chat mới.
 5. **Song song hay nối tiếp.** Đề xuất song song chỉ khi đủ cả 4: ≥2 phần độc lập, không chung file sửa; mỗi phần ước ≥ ~10 phút; family model dùng còn ≥ 40% ở giới hạn 5 giờ; không hai phần cùng cần máy thật (máy thật: một phần một lúc, phần cần máy chạy nối tiếp ở cuối). Giá mỗi worker thêm: ~17–23k token turn đầu (quota Antigravity, không cache) + ~3k token Claude (1 spec + 1 report). Thời gian: song song ≈ phần lớn nhất + ~3 phút; nối tiếp ≈ tổng.
    Cách chạy (tối đa 3 phần cùng lúc, mỗi phần một pane `AG_PANE` trong cùng một cửa sổ để người dùng theo dõi; `ag panes --new` tự chia thành 2 cột / lưới 2x2, quá 4 pane thì mở cửa sổ mới):
@@ -64,9 +64,9 @@ Xem trước khi chia và mỗi lần một lane báo về: `devlock status`, h�
 | Tài nguyên | Tiêu chí |
 | --- | --- |
 | Song song / nối tiếp | Song song phần viết code không chung file. Nối tiếp phần chung file, phụ thuộc nhau, và lúc gộp. Số lane theo nút thắt (thường là build), không theo quota |
-| Agent | `ag` đọc, code, test; subagent Claude chỉ khi `ag` không làm được. Yêu cầu mới mà lane đang bận: `ag steer` |
-| Model | Bảng ở bước 4: thấp nhất mà đủ, chỉ lên một bậc sau khi phần đó hỏng một lần |
-| Build | Mọi lane qua `$d/build-queue.sh` (một build một lúc). Sửa gộp rồi mới build, chỉ build nền tảng sắp test. Build ít giá trị nhường chỗ |
+| Agent | `ag` đọc, code, test; subagent Claude chỉ khi `ag` không làm được. Xem mọi lane bằng một lệnh: `ag lanes`. Yêu cầu mới mà lane đang bận: `ag steer`; đổi phạm vi cho mọi lane đang chạy của repo, chỉ khi tất cả là lane của bạn: `ag steer --all "…"` |
+| Model | Bảng ở bước 4: thấp nhất mà đủ, chỉ lên một bậc sau khi phần đó hỏng một lần. `ag` từ chối Neon High nếu thiếu `--after-fail <chat đã hỏng>` |
+| Build | Mọi lane chạy `devlock build` / `devlock test --only …` (skill `ios-test`): tự xếp một việc nặng một lúc, spec không cần ghi UDID, derived data hay đường dẫn package. Sửa gộp rồi mới build, chỉ build nền tảng sắp test. Build ít giá trị nhường chỗ |
 | Derived data | Mỗi worktree một thư mục cho mỗi nền tảng. Giữ worktree cố định giữa các đợt (`t-wave.sh next lane <name>`, `references/wave.md`), không xóa derived data của chúng; chỉ xóa cái của worktree đã bỏ. Giữ đĩa trống > 15 GB |
 | Context của worker | Chat Antigravity mới tự nhận `local.md`, memory chung và memory project (hook `ag_context.py`); không chép lại vào spec. Dòng `LUẬT:` của `ag_env.py` phải xử lý trước khi giao. Cùng chủ đề thì nói tiếp chat cũ; chat mới tốn ~250k token đọc lại trước lần sửa đầu, nên spec ghi sẵn file:line và quyết định cần đọc |
 | Máy thật | Mặc định cho mọi test. Bị chặn thì thử lại sau khi người dùng xử lý, không ở lại simulator |

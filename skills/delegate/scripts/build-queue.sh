@@ -1,3 +1,3 @@
 #!/bin/zsh
-# One Xcode build at a time on this Mac: build-queue.sh <xcodebuild arguments>
-exec lockf -k /tmp/xcodebuild-queue.lock xcodebuild "$@"
+# One heavy Xcode job at a time on this Mac: build-queue.sh <xcodebuild arguments>. Prefer `devlock build`.
+exec devlock run build --max 30 -- xcodebuild "$@"

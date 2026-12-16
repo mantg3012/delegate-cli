@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set Antigravity's permission preset (auto/default/...) in ~/.gemini/config/config.json. Run only while the app is quit."""
+"""Set Antigravity's permission preset (auto/default/...) and allow the safe devlock commands in ~/.gemini/config/config.json. Run only while the app is quit."""
 import json, pathlib, subprocess, sys
 
 VALID = {"auto", "default", "request_review", "vetted", "turbo", "none"}
@@ -11,5 +11,8 @@ if subprocess.run(["pgrep", "-x", "Antigravity"], capture_output=True).returncod
 p = pathlib.Path.home() / ".gemini/config/config.json"
 cfg = json.loads(p.read_text())
 cfg.setdefault("userSettings", {})["permissionPreset"] = f"AGENT_PERMISSION_PRESET_{name.upper()}"
+# only these: `devlock run` starts any command, so it keeps asking
+allow = cfg["userSettings"].setdefault("globalPermissionGrants", {}).setdefault("allow", [])
+allow += [g for g in ("command(devlock build)", "command(devlock test)", "command(devlock status)", "command(devlock result)") if g not in allow]
 p.write_text(json.dumps(cfg, indent=2) + "\n")
 print(f"permissionPreset={cfg['userSettings']['permissionPreset']}")
