@@ -10,7 +10,7 @@ s=.ai/specs/$1; n=$2
 rules=worker-rules.md sandbox=workspace-write
 [[ $MODE == review ]] && rules=review-rules.md sandbox=read-only
 # --trust: từ codex 0.169 exec không tự trust repo; thiếu nó thì .codex/rules không nạp (đo trên 0.172).
-codex exec --trust -m gpt-6.2-sol -c model_reasoning_effort="max" -s $sandbox \
+codex exec --trust -m ${CODEX_MODEL:-gpt-6.2-sol} -c model_reasoning_effort="${CODEX_EFFORT:-max}" -s $sandbox \
   --output-schema $d/handoff.schema.json -o $s.report$n.json \
   "$(cat $d/$rules; echo "Spec file: $s.md"; cat $s.md)" </dev/null >$s.run$n.log 2>&1
 echo "CODEX_EXIT=$?" >> $s.run$n.log

@@ -9,7 +9,7 @@ sid=$(grep -m1 -o 'session id: [0-9a-f-]*' $s.run$((n-1)).log | cut -d' ' -f3)
 [[ -n $sid ]] || { echo "Không thấy session id trong $s.run$((n-1)).log"; exit 1; }
 [[ -n $RESUME_STALE ]] || python3 $d/report.py --stale $s $((n-1)) || exit 2
 # Giữ nguyên model/effort/schema như run đầu: đổi một trong số đó làm vỡ cache.
-codex exec resume "$sid" --trust -m gpt-6.2-sol -c model_reasoning_effort="max" -c sandbox_mode="workspace-write" \
+codex exec resume "$sid" --trust -m ${CODEX_MODEL:-gpt-6.2-sol} -c model_reasoning_effort="${CODEX_EFFORT:-max}" -c sandbox_mode="workspace-write" \
   --output-schema $d/handoff.schema.json -o $s.report$n.json "$(cat $pf)" </dev/null >$s.run$n.log 2>&1
 echo "CODEX_EXIT=$?" >> $s.run$n.log
 out=$(python3 $d/report.py $s $n)
