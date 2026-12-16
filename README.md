@@ -44,6 +44,7 @@ ag ask --new "Summarize README" # new chat in this folder's project, send, wait,
 ag ask --new --model "gemini 4 neon high" "…"  # new chats default to gemini 4 hydrogen high
 ag ask "Continue"               # send into the OPEN conversation (refused if it is another project's)
 ag ask --no-wait "..."          # send and return at once; later: ag wait
+ag steer "Use X instead"        # the busy agent reads it now; plain `ag steer` pushes prompts already queued (status: queued)
 ag answer 1                     # approve the command the agent asks to run (1 = allow once)
 ag answer 4 "Don't, do X"       # reject, with a message for the agent
 ag answer skip                  # dismiss (the agent treats it as denied)

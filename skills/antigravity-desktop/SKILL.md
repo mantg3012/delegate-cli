@@ -18,6 +18,7 @@ A window can be split into panes, one chat each; with `AG_PANE=<id>` every comma
 | --- | --- | --- |
 | `ag ask "<prompt>" [--new]` | send to the OPEN conversation (`--new`: fresh one in cwd's project), wait, print the reply | `## agent` + reply |
 | `ag ask ... --no-wait` | send and return | `sent` |
+| `ag steer ["<prompt>"]` | correct or inform an agent that is `running` or `idle-bg`: it reads the prompt now and its background commands keep running. Without a prompt: pushes everything queued (`queued` in `ag status`). `ag ask --queue` leaves the prompt waiting until the turn and its commands end | `sent now` |
 | `ag wait [--timeout s] [--no-bg]` | block until not running, through `idle-bg` and up to 90 s after it ends (the agent usually wakes) | `idle` / `waiting-input` + question |
 | `ag answer <n> ["text"]` / `ag answer skip` | answer the pending card (`1` allow once, last option = No + text) / dismiss it (= denied) | `ok` |
 | `ag last [-n 2]` | last n turns of the open conversation | turns |

@@ -21,6 +21,7 @@ const MAX_PANES = 4;
 const SEL = {
   input: '[aria-label="Message input"]',
   send: '[data-testid=send-button]',
+  queued: '[data-queued-action=send-now]', // "Send now" on each prompt waiting in the queue above the input, oldest first
   stop: '[data-testid=input-cancel-button]', // present only while the agent runs
   newChat: '[data-testid=new-conversation-button]',
   convRow: '[data-testid=conversation-row-sidebar]',
@@ -113,7 +114,7 @@ function targetProject(v) {
   return p;
 }
 
-async function connect(pick = x => x.type === 'page' && /^https:\/\/127\.0\.0\.1:/.test(x.url) && x.id.startsWith(WINDOW)) {
+async function connect(pick = x => x.type === 'page' && /^https?:\/\/127\.0\.0\.1:/.test(x.url) && x.id.startsWith(WINDOW)) {
   let list;
   try { list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); }
   catch { die(`no CDP on 127.0.0.1:${PORT}. Run: ag quit && ag start`); }
@@ -161,6 +162,7 @@ const pState = S => {
     model: S.one(S.model)?.innerText.trim(),
     project: S.one(S.project)?.innerText.trim(),
     bg: S.one(S.idleStatus)?.innerText.trim(),
+    queued: S.all(S.queued).length || undefined,
     ...(ask && { ask }),
   };
 };
@@ -209,16 +211,22 @@ async function fullState(c) {
 }
 
 async function waitIdle(c, timeoutS, bg = true) {
-  const t0 = Date.now(), GRACE = 90000;
-  let bgEnd = 0;
+  const t0 = Date.now(), GRACE = 90000, SETTLE = 6000;
+  let bgEnd = 0, idleAt = 0;
   // the stop button can appear a beat after send; give it 5s to show up
   while (Date.now() - t0 < 5000 && (await c.run(pState)).state === 'idle') await sleep(250);
   while (Date.now() - t0 < timeoutS * 1000) {
     const s = bg ? await fullState(c) : await c.run(pState);
+    if (s.state !== 'idle') idleAt = 0;
     if (s.state === 'running') { bgEnd = 0; await sleep(500); continue; }
     if (s.state === 'idle-bg') { bgEnd = Date.now(); await sleep(2000); continue; }
     // after a background task exits, give the agent time to wake up before calling it idle
     if (s.state === 'idle' && bgEnd && Date.now() - bgEnd < GRACE) { await sleep(1000); continue; }
+    // a steered or queued prompt leaves the chat idle for a moment between two turns
+    if (s.state === 'idle') {
+      idleAt ||= Date.now();
+      if (s.queued || Date.now() - idleAt < SETTLE) { await sleep(500); continue; }
+    }
     return s;
   }
   return { ...(await fullState(c)), timeout: true };
@@ -424,6 +432,9 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
                                  (or --project) and sets --model (default: gemini 4 hydrogen high; keep = leave as is);
                                  without --new it refuses if the open chat is another project's
   ag project [<name|path>]       list projects (folder, [cwd], [selected]) / select one on the new-chat page
+                                 --queue also sends while the agent works: the prompt waits in the app's queue until then
+  ag steer ["<prompt>"]          send a prompt the working agent reads now, not after its turn or commands end;
+                                 without a prompt: "Send now" for everything already queued (status shows queued: n)
   ag wait [--timeout 600] [--no-bg]  wait until the agent stops running; also waits through idle-bg and
                                  90s after the last task exits (the agent usually wakes up); --no-bg returns on plain idle
   ag last [-n 2] [--max-chars 4000]   print the last n turns
@@ -468,7 +479,7 @@ async function quit() {
   const busy = agentTasks();
   if (busy.length) die(`agent commands still run (${busy.join(', ')}); wait or stop them first`);
   if (await cdpUp()) {
-    for (const w of await fetch(`http://127.0.0.1:${PORT}/json/list`).then(r => r.json()).then(l => l.filter(x => x.type === 'page' && /^https:\/\/127\.0\.0\.1:/.test(x.url)))) {
+    for (const w of await fetch(`http://127.0.0.1:${PORT}/json/list`).then(r => r.json()).then(l => l.filter(x => x.type === 'page' && /^https?:\/\/127\.0\.0\.1:/.test(x.url)))) {
       const c = await connect(x => x.id === w.id), s = await c.run(pState); c.close();
       if (s.state !== 'idle') die(`window ${w.id.slice(0, 8)} "${s.conversation}" is ${s.state}; not quitting`);
     }
@@ -553,7 +564,7 @@ if (cmd === 'usage' && 'selftest' in o) {
 }
 if (cmd === 'usage') { await usage(o._[1]); process.exit(0); }
 const appWindows = () => fetch(`http://127.0.0.1:${PORT}/json/list`).then(r => r.json(), () => die(`no CDP on 127.0.0.1:${PORT}; run: ag start`))
-  .then(l => l.filter(x => x.type === 'page' && /^https:\/\/127\.0\.0\.1:/.test(x.url)));
+  .then(l => l.filter(x => x.type === 'page' && /^https?:\/\/127\.0\.0\.1:/.test(x.url)));
 if (cmd === 'windows' && !o.new && !o.close) {
   console.log((await appWindows()).map(x => `${x.id.slice(0, 8)}\t${x.title.replace(/ - Antigravity$/, '')}`).join('\n'));
   process.exit(0);
@@ -562,7 +573,7 @@ const c = await connect();
 // raw evaluate: c.run itself throws when the pane is missing
 if (PANE && !(await c.send('Runtime.evaluate', { expression: `!!document.querySelector('${SEL.paneEl}[data-pane-id="${PANE}"]') || ('${PANE}' === 'pane-1' && !document.querySelector('${SEL.paneEl}'))`, returnByValue: true })).result.result.value) die(`pane ${PANE} not found in this window (see ag panes)`);
 const timeout = Number(o.timeout || 600), maxChars = Number(o['max-chars'] || 4000);
-const LOCKED = ['ask', 'new', 'project', 'model', 'quota', 'answer', 'open', 'panes', 'windows', 'archive'];
+const LOCKED = ['ask', 'steer', 'new', 'project', 'model', 'quota', 'answer', 'open', 'panes', 'windows', 'archive'];
 let free = LOCKED.includes(cmd) ? await lockWindow(c.id) : () => {};
 
 try {
@@ -674,16 +685,36 @@ try {
       await selectProject(c, p.name); console.log(p.name); break;
     }
 
+    case 'steer':
     case 'ask': {
-      const text = o._.slice(1).join(' ');
+      const text = o._.slice(1).join(' '), steer = cmd === 'steer';
+      // steer clicks "Send now" on every queued prompt, oldest first, so the agent reads them without waiting for its turn or commands to end
+      const sendNow = async () => {
+        let n = await c.run(S => S.all(S.queued).length), sent = 0;
+        while (n) {
+          let left = n;
+          // a click right after the prompt lands in the queue can be ignored, so click again while it is still there
+          for (let i = 0; left >= n && i < 5; i++) {
+            await c.run(S => S.one(S.queued)?.click());
+            const t0 = Date.now();
+            while (left >= n && Date.now() - t0 < 3000) { await sleep(250); left = await c.run(S => S.all(S.queued).length); }
+          }
+          if (left >= n) die(`"Send now" did not take a prompt off the queue (${n} left)`);
+          sent += n - left; n = left;
+        }
+        return sent;
+      };
+      if (steer && o.new) die('steer works on the open chat; use ag ask --new');
+      if (steer && !text) { const n = await sendNow(); if (!n) die('no queued prompt in this chat'); console.log(`sent now (${n})`); break; }
       if (!text) die('ask needs a prompt');
       if (o.model && !o.new) die('--model only applies with --new; to change the open chat\'s model use ag model');
       if (o.new) console.error(`ag: new chat (${await newChat(c)})`);
       const before = await c.run(pState);
-      if (before.state !== 'idle') die(`agent is ${before.state}; use ag wait / ag stop first`);
+      const push = steer || o.queue;
+      if (before.state !== 'idle' && !(push && before.state === 'running')) die(`agent is ${before.state}; use ag wait / ag stop first${before.state === 'running' ? ', ag ask --queue or ag steer' : ''}`);
       // a prompt sent while an agent command runs sits in Antigravity's queue until that command exits
       const bg = await fullState(c);
-      if (bg.state === 'idle-bg' && !o.queue) die(`agent turn ended but its work still runs (${bg.bg}); the app would queue this prompt until they exit. Use ag wait, or --queue to send anyway`);
+      if (bg.state === 'idle-bg' && !push) die(`agent turn ended but its work still runs (${bg.bg}); the app would queue this prompt until they exit. Use ag wait, --queue to send anyway, or ag steer to have it read now`);
       if (!o.new && o.project !== 'keep') {
         // the window title is "<conversation> - <project>"; refuse to send work for one repo into another repo's chat
         const want = targetProject(o.project);
@@ -698,6 +729,11 @@ try {
       // the home page (new chat) has no send button; Enter submits there
       const clicked = await c.run(S => { const b = S.one(S.send); b?.click(); return !!b; });
       if (!clicked) await key(c, 'Enter');
+      if (steer) {
+        // an idle agent takes the prompt at once; a busy one queues it a moment later
+        if (bg.state !== 'idle') for (let i = 0; i < 20 && !(await c.run(S => S.all(S.queued).length)); i++) await sleep(250);
+        await sendNow(); console.log('sent now'); break;
+      }
       free(); // sent: other panes may type while this one waits
       if (o['no-wait']) { console.log('sent'); break; }
       const s = await waitIdle(c, timeout);
