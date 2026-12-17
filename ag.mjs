@@ -769,7 +769,7 @@ try {
       break;
     }
 
-    case 'status': { const { url, ...s } = await fullState(c); console.log(JSON.stringify(s)); break; }
+    case 'status': { const { url, ...s } = await fullState(c); const chat = await c.run(S => S.one(S.paneCascade)?.dataset.quotablePaneCascadeId.slice(0, 8)); console.log(JSON.stringify({ ...s, chat })); break; }
 
     case 'new': {
       console.log(`ok (${await newChat(c)})`); break;

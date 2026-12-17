@@ -14,6 +14,9 @@ import tempfile
 AGENTS_HOME = pathlib.Path.home() / ".agents"
 RULE_FILE_LIMIT = 24000  # bytes; Antigravity cuts a longer rule file (docs/rules, "Size limits")
 NEAR_LIMIT = 22000
+SKILL_LINKS = pathlib.Path.home() / ".gemini" / "config" / "skills"
+DEVLOCK_RULE = ("`devlock` needs files outside the workspace, so run every `devlock` command with sandbox bypass from the "
+                "first attempt; inside the sandbox it fails with \"operation not permitted\".")
 
 
 def main_checkout(cwd):
@@ -49,12 +52,22 @@ def rule_warnings(cwd):
         out.append(f"{mine} is {size} bytes, the app cuts rule files at {RULE_FILE_LIMIT}: read it in full")
     elif size > NEAR_LIMIT:
         out.append(f"{mine} is {size} bytes, close to the {RULE_FILE_LIMIT}-byte cut: shorten it")
-    if main.joinpath("AGENTS.md").exists() and not (main / "CLAUDE.md").exists():
-        out.append(f"{main} has AGENTS.md but no CLAUDE.md: Claude Code does not load the rules")
+    claude = read(main / "CLAUDE.md")
+    if source.exists() and claude != read(source) and not any(l.startswith("@") and l.endswith("AGENTS.md") for l in claude.splitlines()):
+        out.append(f"{main}/CLAUDE.md is missing or does not import AGENTS.md: Claude Code does not load the rules")
     return out
 
 
-def context(cwd, home=AGENTS_HOME):
+def skill_folders(links=SKILL_LINKS):
+    """Skills are links in the app's config folder, which the app does not let an agent read: name their real folders."""
+    folders = {}
+    for link in sorted(links.iterdir()) if links.is_dir() else []:
+        if link.is_symlink() and link.exists():
+            folders.setdefault(link.resolve().parent, []).append(link.name)
+    return [f"- {folder}/<skill>/SKILL.md: {', '.join(names)}" for folder, names in folders.items()]
+
+
+def context(cwd, home=AGENTS_HOME, links=SKILL_LINKS):
     main, _ = main_checkout(cwd)
     parts = []
     for title, path in (("Machine values", home / "local.md"),
@@ -63,6 +76,11 @@ def context(cwd, home=AGENTS_HOME):
         text = read(path)
         if text:
             parts.append(f"## {title} (from {path}; links are relative to {path.parent}, open one only when its line is relevant)\n{text}")
+    folders = skill_folders(links)
+    if folders:
+        parts.append("## Where skill files are (read them here, not under ~/.gemini/config/skills)\n" + "\n".join(folders))
+    if (home / "devlock.json").exists():
+        parts.append("## Builds and tests\n" + DEVLOCK_RULE)
     warnings = rule_warnings(cwd)
     if warnings:
         parts.append("## Rule file warnings\n" + "\n".join(f"- {w}" for w in warnings))
@@ -84,10 +102,20 @@ def selftest():
         git("worktree", "add", "-q", "--detach", str(lane))
         (home / "memory" / "app").mkdir(parents=True)
         (home / "memory" / "app" / "MEMORY.md").write_text("- project fact")
-        assert "- project fact" in context(lane, home), "a worktree gets the main checkout's memory"
+        (tmp / "real" / "demo").mkdir(parents=True)
+        (tmp / "links").mkdir()
+        (tmp / "links" / "demo").symlink_to(tmp / "real" / "demo")
+        text = context(lane, home, tmp / "links")
+        assert "- project fact" in text, "a worktree gets the main checkout's memory"
+        assert f"{tmp}/real/<skill>/SKILL.md: demo" in text and "sandbox bypass" not in text
+        (home / "devlock.json").write_text("{}")
+        assert "sandbox bypass" in context(lane, home, tmp / "links")
         assert rule_warnings(lane) == [] and rule_warnings(repo) == []
         (repo / "AGENTS.md").write_text("new")
         assert "differs" in rule_warnings(lane)[0]
+        (repo / "CLAUDE.md").write_text("other")
+        assert "does not import" in rule_warnings(repo)[0]
+        (repo / "CLAUDE.md").write_text("@AGENTS.md")
         (repo / "AGENTS.md").write_text("x" * (RULE_FILE_LIMIT + 1))
         assert "cuts" in rule_warnings(repo)[0]
         (repo / "AGENTS.md").unlink()

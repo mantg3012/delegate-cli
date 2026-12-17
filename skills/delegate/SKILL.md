@@ -8,7 +8,7 @@ argument-hint: "[codex|antigravity] [task]"
 
 Đối số: `$ARGUMENTS`
 
-Claude là COORDINATOR: plan, viết spec, giao việc, trả lời câu hỏi của worker, kiểm chất lượng qua report. Worker không thấy hội thoại, chỉ thấy spec. Mục tiêu: **việc đúng yêu cầu, với ít token Claude nhất**. Claude không đọc log, diff, xcresult hay code chi tiết: chat review đọc diff (mục 6), Claude đọc report.
+Claude là COORDINATOR: plan, viết spec, giao việc, trả lời câu hỏi của worker, kiểm chất lượng qua report. Worker không thấy hội thoại, chỉ thấy spec. Mục tiêu: **việc đúng yêu cầu, với ít token Claude nhất**. Claude không đọc log, diff, xcresult hay code chi tiết: chat review đọc diff (mục 6), Claude đọc report. Skill này chỉ quyết định ai làm việc gì; luật của người dùng, project và skill khác (`ios-test`, `ios-engineering-rules`) giữ nguyên hiệu lực, và tiết kiệm token không phải lý do bỏ test, review hay câu cần hỏi người dùng.
 
 ## Chọn worker (trước mọi việc khác)
 Mặc định **Antigravity**, không hỏi (gói Codex hết hạn 2026-11-30, không gia hạn).
@@ -37,8 +37,8 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
    | Khó: nhiều file, debug chéo file, refactor interface, implement + test dài | `gemini 4 neon medium`; `orchestrator high` chỉ khi cần tự chia việc, không bao giờ để mặc định Extra High |
    | Rất khó: phần đã hỏng một lần ở Neon Medium (hay gặp: kiến trúc, migration, concurrency, performance, bảo mật; các việc này bắt đầu từ `gemini 4 neon medium`) | `gemini 4 neon high --after-fail <chat đã hỏng>` |
    Gemini `THẤP`: dùng quota riêng của Claude/GPT trong Antigravity: `claude sonnet 5.5 high` cho phần nhỏ; không dùng Opus (hết quota rất nhanh). Phần khó, hoặc cả hai family thấp: báo người dùng (chờ reset, hoặc Claude tự làm phần nhỏ). Phần tier 1–2 thất bại hoặc kẹt → thử lại một lần ở tier trên, chat mới.
-5. **Song song hay nối tiếp.** Đề xuất song song chỉ khi đủ cả 2: ≥2 phần độc lập, không chung file sửa; mỗi phần ước ≥ ~10 phút. Build và máy thật tự xếp hàng qua `devlock`: cộng thời gian chờ đó vào ước lượng. Giá mỗi worker thêm: ~17–23k token turn đầu (quota Antigravity, không cache) + ~3k token Claude (1 spec + 1 report). Thời gian: song song ≈ phần lớn nhất + ~3 phút; nối tiếp ≈ tổng.
-   Cách chạy (tối đa 3 phần cùng lúc, mỗi phần một pane `AG_PANE` trong cùng một cửa sổ để người dùng theo dõi; `ag panes --new` tự chia thành 2 cột / lưới 2x2, quá 4 pane thì mở cửa sổ mới):
+5. **Song song hay nối tiếp.** Đề xuất song song chỉ khi đủ cả 2: ≥2 phần độc lập, không chung file sửa; mỗi phần ước ≥ ~10 phút. Build và máy thật tự xếp hàng qua `devlock`: cộng thời gian chờ đó vào ước lượng. Giá mỗi worker thêm: ~17–23k token turn đầu (quota Antigravity, không cache); phía Claude tính theo số lượt gọi, không theo độ dài report: mỗi lượt đọc lại cả context (đo 2026-12-17: ~23k token quy đổi ở context 230k, ~5 lượt mỗi lần worker báo). Thời gian: song song ≈ phần lớn nhất + ~3 phút; nối tiếp ≈ tổng.
+   Cách chạy (tối đa 3 phần cùng lúc, mỗi phần một pane `AG_PANE` trong cùng một cửa sổ để người dùng theo dõi; `ag panes --new` tự chia thành 2 cột / lưới 2x2, tối đa 4 pane kể cả review; hết chỗ thì `ag_turn.py` tự xếp hàng lượt review):
    - Read-only/research: N pane, chung checkout.
    - Sửa file, không build: N pane chung checkout được nếu không chung file.
    - Sửa + build/test: mỗi phần một worktree `t-wave.sh` + một pane (`references/wave.md`, mục Antigravity).
@@ -46,11 +46,11 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
 7. **Không lãng phí:**
    - Follow-up cùng chủ đề, chat ≤ ~15 phút, < ~15 lượt → continue chat cũ (cache ~86%), không mở chat mới; không đổi model của chat đang dùng.
    - Prompt luôn có footer giới hạn phạm vi (reference bước 3): thiếu nó agent dò cả máy (đo được 1,6M → 36k token).
-   - Không poll: `ag wait` chạy nền, chờ thông báo.
+   - Ít lượt gọi: giao, chờ, review và report nằm trong một lệnh nền (mục 4), không poll. Khi được báo, gom quyết định, file trả lời và lệnh gửi tiếp vào một lượt.
    - Figma: worker giữ kết nối `moniq-mcp-go` (plugin chỉ nhận một MCP client). Khi đã giao việc Figma, Claude không gọi tool `moniq-mcp-go` cho tới khi worker xong.
    - Báo người dùng các chat/cửa sổ test đã tạo để họ archive.
 
-Đọc reference của worker đã chọn khi dùng tới, **đọc hết**: context-mode cắt `Read` file > ~4 KB còn vài mảnh, nên đọc bằng `Read` có `offset`/`limit` (~60 dòng một lần) cho tới cuối file. Skill `antigravity-desktop` cũng vậy.
+Đọc reference của worker đã chọn khi dùng tới, **đọc hết** (output trên ~4 KB bị context-mode cắt: chia `offset`/`limit` và đọc mọi phần trong cùng một lượt). Skill `antigravity-desktop` cũng vậy.
 | Worker / việc | Reference |
 | --- | --- |
 | Codex | `references/codex.md`: môi trường, sandbox, `.codex/rules`, `--trust`, chạy/resume, cache |
@@ -60,7 +60,7 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
 | Viết spec | `references/spec-template.md` |
 
 ## Quản lý tài nguyên (coordinator chịu trách nhiệm suốt đợt)
-Xem trước khi chia và mỗi lần một lane báo về: `devlock status`, hàng build, `vm.swapusage`, dung lượng đĩa, `ag quota`. Có tài nguyên rảnh mà lane đang chờ thì phân lại ngay, không đợi người dùng nhắc.
+Xem trước khi chia và mỗi lần một lane báo về: `devlock status`, hàng build, `vm.swapusage`, dung lượng đĩa, `ag quota`. Có tài nguyên rảnh mà lane đang chờ thì phân lại ngay, không đợi người dùng nhắc; `devlock status` in dòng `IDLE:` là phải xử lý trong chính lượt đó. Giới hạn nào nhận từ handoff hoặc bản tóm tắt đều phải có điều kiện hết hạn; không rõ còn hiệu lực thì hỏi người dùng ngay, không tự kéo dài.
 | Tài nguyên | Tiêu chí |
 | --- | --- |
 | Song song / nối tiếp | Song song phần viết code không chung file. Nối tiếp phần chung file, phụ thuộc nhau, và lúc gộp. Số lane theo nút thắt (thường là build), không theo quota |
@@ -69,8 +69,17 @@ Xem trước khi chia và mỗi lần một lane báo về: `devlock status`, h�
 | Build | Mọi lane chạy `devlock build` / `devlock test --only …` (skill `ios-test`): tự xếp một việc nặng một lúc, spec không cần ghi UDID, derived data hay đường dẫn package. Sửa gộp rồi mới build, chỉ build nền tảng sắp test. Build ít giá trị nhường chỗ |
 | Derived data | Mỗi worktree một thư mục cho mỗi nền tảng. Giữ worktree cố định giữa các đợt (`t-wave.sh next lane <name>`, `references/wave.md`), không xóa derived data của chúng; chỉ xóa cái của worktree đã bỏ. Giữ đĩa trống > 15 GB |
 | Context của worker | Chat Antigravity mới tự nhận `local.md`, memory chung và memory project (hook `ag_context.py`); không chép lại vào spec. Dòng `LUẬT:` của `ag_env.py` phải xử lý trước khi giao. Cùng chủ đề thì nói tiếp chat cũ; chat mới tốn ~250k token đọc lại trước lần sửa đầu, nên spec ghi sẵn file:line và quyết định cần đọc |
-| Máy thật | Mặc định cho mọi test; không dùng được thì theo mục Target của `ios-test`, có lại thì quay về máy thật |
+| Máy thật | Mặc định cho mọi test; không dùng được thì theo mục Target của `ios-test`, có lại thì quay về máy thật. Không bao giờ viết "không chạm máy thật" vào spec, bảng chung hay handoff: người dùng cần máy thì `devlock hold device <phút>` (tự hết hạn), test tự sang simulator rồi tự quay về |
 | Simulator | Việc máy thật không làm được (ví dụ màn gập), hoặc khi máy thật không dùng được; gom một lượt sau khi gộp, xong thì tắt qua `devlock`. Màn gập: Claude mở bản lề trước mỗi lượt (`ios-test`) |
+
+## Nhịp làm việc (đo 2026-12-17: chờ hàng 347 phút, build 136, test 117; máy trống ~30% thời gian)
+- **Chốt điểm dừng trước khi giao:** spec ghi rõ AC và điều kiện gộp: AC đạt, test liên quan đạt, không còn P0/P1. P2/P3 sửa sau khi gộp, cùng đợt, không chặn gộp.
+- **Phần đụng dữ liệu người dùng** (lưu, cắt, ghép, đồng bộ, undo): trước khi viết code, chat review đọc thiết kế; test ngẫu nhiên có seed so với một bản chuẩn nằm ngay trong AC đầu, không thêm lúc cuối.
+- **Cùng một chỗ lỗi lại lần hai:** không vá nữa, đổi thiết kế chỗ đó. Vẫn P0 sau lần đổi: dừng, đưa người dùng cách đơn giản hơn để chọn.
+- **Phần đang chặn phần khác:** cắt thành mảnh nhỏ gộp được sớm, làm trước. Lane bị chặn nhận phần không trùng file.
+- **Ít lượt build/test:** sửa hết rồi chạy một lượt, chỉ class liên quan; cả bộ một lần sau khi gộp. Build lỗi: sửa hết các lỗi biên dịch trong log rồi chạy lại ngay. Chứng minh test trượt trên code cũ chỉ cho lỗi P0/P1.
+- **Không để trống máy:** trước khi một lane xong, spec việc kế tiếp và spec review đã viết sẵn. Lane xong thì review và giao tiếp trong cùng lượt.
+- **Mỗi lúc một build** trên máy 16 GB; không mở thêm simulator để test song song. Lúc máy rảnh thì build sẵn bản máy thật cho worktree chưa có (`devlock build --low`).
 
 ## Phân việc
 | Việc | Ai làm |
@@ -87,10 +96,10 @@ Xem trước khi chia và mỗi lần một lane báo về: `devlock status`, h�
 
 ## 0. Giữ context ngắn
 - Đọc report bằng output của script, không mở file report/log trừ khi output báo thiếu.
-- Context đã dài (nhiều vòng giao việc, hoặc đã bị tóm tắt một lần): đề nghị người dùng mở session mới. Trước đó ghi `.ai/specs/<slug>.handoff.md` (tối đa ~40 dòng): mục tiêu, spec, run số mấy, session id, pane và worktree của lane đang chạy, việc xong/còn lại, quyết định đã chốt, bẫy đã gặp.
+- Mở session mới khi xong một đợt mà việc tiếp theo là việc khác, hoặc khi context tới ~200k token (`get_usage`; app chỉ tự nén ở ~370k và nén xong vẫn còn ~160k). Đang dở một lane thì chờ lane đó báo về rồi mới đề nghị người dùng. Trước đó ghi `.ai/specs/<slug>.handoff.md` (tối đa ~40 dòng): mục tiêu, spec, run số mấy, session id, pane và worktree của lane đang chạy, việc xong/còn lại, quyết định đã chốt, bẫy đã gặp.
 
 ## 1. Audit nhẹ
-- Đọc `AGENTS.md`/`CLAUDE.md` của repo; grep đúng chỗ liên quan. Phần đọc nhiều thì giao worker research.
+- Đọc `AGENTS.md`/`CLAUDE.md` của repo; grep đúng chỗ liên quan. Cần đọc quá ~3 file code để hiểu thì giao worker research.
 - `git status` trước khi giao, để phân biệt thay đổi của worker với thay đổi có sẵn.
 - Hỏi người dùng (tối đa 3 câu) chỉ khi điểm mơ hồ làm đổi thiết kế.
 
@@ -101,7 +110,11 @@ Antigravity: `ag_env.py` đã chạy ở bước lập kế hoạch; giao tiếp
 Lưu ở `.ai/specs/<slug>.md`, bằng ngôn ngữ người dùng, theo `references/spec-template.md`. Luật chung của worker (allowed-files, không commit, chỉ làm trong repo, format report) nằm trong `scripts/worker-rules.md` và được ghép tự động: **không viết lại trong spec**. Spec chỉ ghi cái riêng của task, đủ cụ thể để không phải đoán. Repo có gitnexus: ghi ở mục 0 của spec để worker dùng `impact`/`context` thay vì đọc rộng.
 
 ## 4. Chạy
-**Antigravity (mặc định):** theo `references/antigravity.md` (gửi bằng `ag ask --new --no-wait --model "<model bước 4>"`, chờ bằng `ag wait` chạy nền). Song song: mỗi phần một pane, gửi hết trong cùng một lượt, mỗi `ag wait` một lệnh Bash `run_in_background` riêng. Phần dưới là Codex.
+**Antigravity (mặc định):** một lệnh Bash `run_in_background` cho mỗi phần, cwd là checkout của phần đó; song song thì gửi hết trong cùng một lượt:
+```bash
+AG_PANE=<pane> python3 $d/ag_turn.py new "<model bước 4>" .ai/specs/<slug>.md --review .ai/specs/<slug>-review.md
+```
+Nó gửi spec, chờ, cho chat thứ hai review, trả P0/P1 cho author sửa, rồi in report cuối. `RESULT: coordinator must act` là cần Claude: câu hỏi, blocked, xin duyệt, hết giờ. Tiếp tục: `reply <file>` hoặc `wait` (`references/antigravity.md`). Phần dưới là Codex.
 
 **Codex**, chạy bằng Bash `run_in_background` (Claude được báo khi tiến trình thoát):
 ```bash
@@ -123,7 +136,7 @@ Khi `status=needs_answer`, **Claude tự trả lời** (worker kèm đề xuất
 ## 6. Nhận kết quả và review
 - Đủ để báo xong: `CODEX_EXIT=0`, `status=done`, không còn `open_questions`, `files_changed` nằm trong allowed-files (`git status --short` một lần), không có gì bị `git add`/commit (cả trong submodule); worker sửa code thì review dưới đây đã xong, không còn P0/P1.
 - Test: đọc dòng `tests` và `findings`. Ảnh lỗi trong `artifacts` chỉ xem khi cần phân loại và ít ảnh. UI test: đọc `summary.json`, không mở `report.html`.
-- **Review read-only** cho mọi thay đổi code của worker: viết `.ai/specs/<slug>-review.md` theo biến thể Review của `references/spec-template.md`, rồi chạy ở checkout đang có thay đổi. Antigravity: chat mới ở pane mới (`ag panes --new`, giữ nguyên pane của author), `gemini 4 hydrogen high`, prompt = `scripts/review-rules.md` + spec review + footer (không sửa file); Codex (chỉ khi worker là Codex): `MODE=review zsh $d/t-run.sh <slug>-review 1` (sandbox read-only). Có finding P0/P1: chép nguyên các dòng finding vào answer file và **resume author ngay** (cache còn ấm); author sửa xong thì nhờ chính chat review kiểm lại các điểm đó. Tối đa 2 vòng, sau đó báo người dùng. P2/P3: Claude lọc, báo kèm.
+- **Review read-only** cho mọi thay đổi code của worker: viết `.ai/specs/<slug>-review.md` theo biến thể Review của `references/spec-template.md`, rồi chạy ở checkout đang có thay đổi. Antigravity: `ag_turn.py --review` chạy cả vòng (mục 4), nên viết spec review cùng lúc với spec chính; việc chỉ đọc thì bỏ `--review`. Codex (chỉ khi worker là Codex): `MODE=review zsh $d/t-run.sh <slug>-review 1` (sandbox read-only), có P0/P1 thì chép nguyên dòng finding vào answer file và resume author ngay. Tối đa 2 vòng, còn P0/P1 thì báo người dùng. P2/P3: Claude lọc, báo kèm.
 - Kiểm chứng một điểm đáng ngờ: resume và hỏi ("AC-2 pass dựa trên gì? trả lời path:line"), không tự đọc code. Kết quả có thể chạy trên build cũ (phiên khác vừa sửa code): resume để chạy lại.
 - Chỉ đọc `.notes<n>.md`, log hay diff khi người dùng yêu cầu hoặc khi report mâu thuẫn mà hỏi lại không giải quyết được.
 - File đổi giữa hai lần kiểm trong khi worker đã thoát: có tiến trình khác đang sửa repo. Dừng lại, hỏi người dùng.
@@ -132,7 +145,6 @@ Khi `status=needs_answer`, **Claude tự trả lời** (worker kèm đề xuất
 Ngắn: kết luận, số test, lỗi chính (nguyên dòng finding), câu đã trả lời thay người dùng và lý do, review đã chạy hay chưa, cái chưa kiểm, đường dẫn spec/report. Ghi rõ "theo report của <worker>". Không commit.
 
 ## Mẹo
-- Output Bash/Read lớn hơn khoảng 4 KB bị context-mode cắt: ghi ra file trong scratchpad rồi đọc từng phần bằng `sed -n` hoặc `Read` có `offset`/`limit`.
 - Truyền prompt dài bằng `"$(cat file)"`, không viết inline.
 - Chạy `--help` của tool lạ luôn kèm timeout: `perl -e 'alarm 10; exec @ARGV' <cli> ... </dev/null` (có tool chạy task thật khi gặp `--help`).
 - Không dùng `--yolo`, `--dangerously-*`, `danger-full-access`, `resume --last`.

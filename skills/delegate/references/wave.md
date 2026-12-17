@@ -29,7 +29,7 @@ Gộp bằng `collect lane <name>`. Không `rm`. `new` chỉ dùng khi chưa có
    ```
    Spec được chép từ repo chính mỗi lần chạy (repo chính là bản gốc). Mỗi run/resume thêm một dòng vào `.ai/specs/<wave>.board`: đọc `tail` board thay vì từng report khi cần nhìn cả đợt.
 6. Trả lời: viết `.ai/specs/<wave>-<name>.answer<n>.txt` ở repo chính, rồi `zsh $d/t-wave.sh resume <wave> <name> <n>`.
-7. Review (mục 6 SKILL.md), trước khi gộp: spec `<wave>-<name>-review.md`, chạy trong worktree của author: chép spec review và các file answer vào `.ai/specs/` của worktree. Antigravity: một pane mới, gửi như bước 2 mục dưới với `review-rules.md` thay `worker-rules.md`. Codex: `cd ../<repo>-<wave>-<name> && MODE=review DELEGATE_BOARD=<repo chính>/.ai/specs/<wave>.board zsh $d/t-run.sh <wave>-<name>-review 1`.
+7. Review (mục 6 SKILL.md), trước khi gộp: spec `<wave>-<name>-review.md`, chạy trong worktree của author: chép spec review và các file answer vào `.ai/specs/` của worktree. Antigravity: `--review` ở bước 2 mục dưới đã làm việc này. Codex: `cd ../<repo>-<wave>-<name> && MODE=review DELEGATE_BOARD=<repo chính>/.ai/specs/<wave>.board zsh $d/t-run.sh <wave>-<name>-review 1`.
 8. Gộp từng worker xong:
    ```bash
    zsh $d/t-wave.sh collect <wave> <name>
@@ -44,12 +44,12 @@ Gộp bằng `collect lane <name>`. Không `rm`. `new` chỉ dùng khi chưa có
 ## Antigravity (mặc định)
 Bước 1–4, 8–9 như trên (`new`, `collect`, `rm` không phụ thuộc worker). Thay bước 5–6 (`run`, `resume` chỉ dành cho Codex):
 1. Mỗi worker một pane trong cùng một cửa sổ: `ag panes --new` → ghi id đúng như in ra (`6439F9C3/pane-5`, đã gồm cửa sổ nên không cần `AG_WINDOW`).
-2. Gửi, mỗi worker một lệnh (cùng một lượt), cwd là worktree để `ag` chọn/tạo project của worktree:
+2. Gửi và chờ, mỗi worker một Bash `run_in_background` (cùng một lượt), cwd là worktree để `ag` chọn/tạo project của worktree; chép spec và spec review vào `.ai/specs/` của worktree trước:
    ```bash
-   cd ../<repo>-<wave>-<name> && AG_PANE=<pane> ag ask --new --no-wait --model "<model>" "$(cat $d/worker-rules.md; echo "Spec file: .ai/specs/<wave>-<name>.md"; cat .ai/specs/<wave>-<name>.md; echo; echo '<footer + schema như references/antigravity.md bước 3>')"
+   cd ../<repo>-<wave>-<name> && AG_PANE=<pane> python3 $d/ag_turn.py new "<model>" .ai/specs/<wave>-<name>.md --review .ai/specs/<wave>-<name>-review.md
    ```
-3. Chờ: mỗi worker một Bash `run_in_background`: `AG_PANE=<pane> ag wait --timeout 3000 && AG_PANE=<pane> ag last -n 1 --max-chars 2500`. Thêm tay một dòng vào `.ai/specs/<wave>.board` ở repo chính (`<name> <status> <tóm tắt>`).
-4. Trả lời: `AG_PANE=<pane> ag ask --no-wait "$(cat <repo chính>/.ai/specs/<wave>-<name>.answer<n>.txt)"`, rồi chờ như bước 3.
+3. Lane báo về: thêm một dòng vào `.ai/specs/<wave>.board` ở repo chính (`<name> <status> <tóm tắt>`), gộp vào cùng lượt với lệnh tiếp theo.
+4. Trả lời: như bước 2, với `reply <repo chính>/.ai/specs/<wave>-<name>.answer<n>.txt`.
 5. Quyền "always allow" file theo đúng path: worktree là path mới nên agent có thể hỏi duyệt lại; duyệt theo luật `antigravity-desktop`.
 6. Máy thật/simulator: mọi build và test chạy qua `devlock build` và `devlock test`, tự xếp hàng.
 7. Xong worker (đã đọc report, không còn follow-up): `AG_PANE=<pane> ag panes --close` để trả chỗ cho worker khác; chỉ đóng pane của mình. Đóng pane/cửa sổ không ngắt agent: cần xem lại thì `ag panes --open <chat id>`.
