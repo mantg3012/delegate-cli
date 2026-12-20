@@ -1,7 +1,7 @@
 ---
 name: delegate
 description: Claude làm coordinator, giao việc cho worker mặc định là agent trong app Antigravity desktop (qua `ag`); Codex CLI, gemini, opencode chỉ khi người dùng nêu tên. Kiểm môi trường, chia task thành phần, đề xuất chạy song song và model hợp từng phần, rồi giao - implement nhiều bước, viết và chạy test, research lấy context, review read-only - trả lời câu hỏi của worker và nhận report gọn, tiết kiệm token và quota. Gõ `/delegate <task>`, hoặc `/delegate codex …`. Dùng khi người dùng bảo "giao cho antigravity/ag/codex/gemini/opencode", "delegate", "để sub-agent làm", "chạy song song", hoặc khi một task tốn nhiều token. Không dùng ai-task.
-argument-hint: "[codex|antigravity] [task]"
+argument-hint: "[codex|codex app|antigravity] [task]"
 ---
 
 # Claude điều phối, worker làm
@@ -12,7 +12,7 @@ Claude là COORDINATOR: plan, viết spec, giao việc, trả lời câu hỏi c
 
 ## Chọn worker (trước mọi việc khác)
 Mặc định **Antigravity**, không hỏi (gói Codex hết hạn 2026-11-30, không gia hạn).
-- Từ đầu tiên của đối số (hoặc lời người dùng) là `codex` → Codex (nhắc một dòng: gói đã hết, có thể lỗi đăng nhập/quota); `gemini`/`opencode`/`agy` → CLI đó; `antigravity`/`ag` hoặc không nêu → Antigravity. Phần còn lại là task.
+- Từ đầu tiên của đối số (hoặc lời người dùng) là `codex` → Codex CLI chạy ngầm (nhắc một dòng: gói đã hết, có thể lỗi đăng nhập/quota); `codex app`/`codex desktop` hoặc người dùng muốn xem trong app Codex → Codex desktop qua `cdx`; `gemini`/`opencode`/`agy` → CLI đó; `antigravity`/`ag` hoặc không nêu → Antigravity. Phần còn lại là task.
 - Lần giao Antigravity đầu tiên trong session: báo rủi ro ToS một dòng (`references/antigravity.md`) rồi làm tiếp.
 - Không có task trong đối số: hỏi người dùng cần giao việc gì (văn bản thường, không cần dialog).
 
@@ -54,6 +54,7 @@ Scripts ở `~/.claude/skills/delegate/scripts/` (gọi tắt `$d`). Đọc refe
 | Worker / việc | Reference |
 | --- | --- |
 | Codex | `references/codex.md`: môi trường, sandbox, `.codex/rules`, `--trust`, chạy/resume, cache |
+| Codex desktop (`cdx`): thread trong app, người dùng xem được | `references/codex-desktop.md`: cơ chế queue, lệnh, giới hạn duyệt lệnh |
 | Antigravity desktop (`ag`), mặc định | `references/antigravity.md`: cảnh báo ToS, luồng `ag`, footer prompt, model, usage, bẫy |
 | gemini, opencode, agy | `references/other-clis.md` |
 | Nhiều worker song song | `references/wave.md`: `t-wave.sh`, worktree, board, gộp (Antigravity và Codex) |
@@ -102,6 +103,8 @@ Lưu ở `.ai/specs/<slug>.md`, bằng ngôn ngữ người dùng, theo `referen
 
 ## 4. Chạy
 **Antigravity (mặc định):** theo `references/antigravity.md` (gửi bằng `ag ask --new --no-wait --model "<model bước 4>"`, chờ bằng `ag wait` chạy nền). Song song: mỗi phần một cửa sổ, gửi hết trong cùng một lượt, mỗi `ag wait` một lệnh Bash `run_in_background` riêng. Phần dưới là Codex.
+
+**Codex desktop:** theo `references/codex-desktop.md` (`cdx new --model … --effort … --name <slug> "<spec>" --no-wait`, chờ bằng `cdx wait <id>` chạy nền, trả lời bằng `cdx send`).
 
 **Codex**, chạy bằng Bash `run_in_background` (Claude được báo khi tiến trình thoát):
 ```bash

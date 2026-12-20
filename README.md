@@ -1,28 +1,30 @@
 # delegate + ag: Claude Code as coordinator, CLI agents as workers
 
-Lets Claude Code plan and hand work to worker agents (Codex CLI or the Antigravity desktop app's agent, picked per task), answer their questions and read short reports, so Claude spends few tokens.
+Lets Claude Code plan and hand work to worker agents (the Antigravity desktop app's agent, a Codex desktop app thread, or Codex CLI, picked per task), answer their questions and read short reports, so Claude spends few tokens.
 
 | Part | What it is |
 | --- | --- |
 | `ag.mjs` → `ag` | CLI that drives the **Antigravity desktop app's** agent: send a prompt and print the reply, approve or reject commands, switch conversations, models and projects. One file, plain Node, no `npm install`. |
+| `cdx.mjs` → `cdx` | CLI that drives **Codex desktop app** threads: create a thread with a chosen model and effort, queue a prompt with `codex queue`, wait and print the reply. Reads `~/.codex` SQLite read-only. |
 | `skills/antigravity-desktop/` | Claude Code skill that teaches the agent to use `ag`. |
-| `skills/delegate/` | Claude Code skill (Vietnamese), `/delegate` asks Codex or Antigravity (or `/delegate codex …`): spec → worker → compact JSON report, answering worker questions by resume, read-only review, parallel workers in git worktrees. Scripts in `scripts/`, per-worker details in `references/`. |
+| `skills/delegate/` | Claude Code skill (Vietnamese), `/delegate` hands work to Antigravity (default), `/delegate codex app …` to a Codex desktop thread via `cdx`, `/delegate codex …` to headless Codex CLI: spec → worker → compact JSON report, answering worker questions by resume, read-only review, parallel workers in git worktrees. Scripts in `scripts/`, per-worker details in `references/`. |
 
-`ag` prints short plain text, so an agent can read results without screenshots.
+`ag` and `cdx` print short plain text, so an agent can read results without screenshots.
 
 ## Requirements
 - macOS. Windows/Linux untested; the script may work, but you must launch the app with the debug flags yourself.
 - Node 22+ (built-in `fetch` and `WebSocket`; `ag usage` needs `node:sqlite`, Node 22.13+). Check: `node -v`.
 - For `delegate` with Codex: Codex CLI 0.169+ (scripts pass `--trust`; measured on 0.172), Python 3.11+, zsh, git.
 - The Antigravity desktop app.
+- For `cdx`: the Codex desktop app (ChatGPT.app) and Codex CLI with `codex queue` (tested with 0.179).
 
 ## Install
-1. Keep this folder in a fixed place: `ag` and the skill are symlinks into it.
+1. Keep this folder in a fixed place: `ag`, `cdx` and the skills are symlinks into it.
 2. Run:
    ```bash
    ./install.sh
    ```
-   It checks Node 22+, links `ag` into `~/.local/bin`, links the skills into `~/.claude/skills/antigravity-desktop` and `~/.claude/skills/delegate`, and adds `~/.local/bin` to PATH in `~/.zshrc` if missing. A real (non-symlink) skill folder already there is moved to `~/.claude/skills-backup/`. A `delegate-cli` link from older versions is removed. Safe to run again.
+   It checks Node 22+, links `ag` and `cdx` into `~/.local/bin`, links the skills into `~/.claude/skills/antigravity-desktop` and `~/.claude/skills/delegate`, and adds `~/.local/bin` to PATH in `~/.zshrc` if missing. A real (non-symlink) skill folder already there is moved to `~/.claude/skills-backup/`. A `delegate-cli` link from older versions is removed. Safe to run again.
 3. Open a new terminal tab (or `source ~/.zshrc`).
 4. Reopen Antigravity with the debug flag (`ag quit` quits it only when no agent is working):
    ```bash
@@ -91,8 +93,19 @@ Antigravity keeps each project's folders in `~/.gemini/config/projects/*.json`. 
 - **When Antigravity updates**, its UI may change and break `ag`. Run `ag doctor`; a `FAIL` line names the selector to fix in the `SEL` block at the top of `ag.mjs`.
 - Tested against the Antigravity UI of 2026-11-25.
 
+## cdx: Codex desktop threads
+```bash
+cdx new --model gpt-6.2-sol --effort medium "Summarize README"   # new thread in this folder, shown in the app
+cdx send <id> "Continue"        # queue into the thread, wait, print the reply
+cdx wait <id> / cdx last <id> -n 2 / cdx status <id> / cdx list / cdx open <id>
+```
+- Sending uses `codex queue`. The app only runs queued messages of threads it has loaded, so when nothing picks the message up within ~5 s, `cdx` opens the thread with `codex://threads/<id>` (the app switches to it).
+- `cdx new` runs one tiny first turn ("ready") with the chosen model: a thread keeps the model of its first turn, and queued messages carry none.
+- Approvals happen in the app; `cdx` cannot see or answer them. A turn waiting for approval looks like `running`.
+- Without the app, use the headless Codex CLI path of `delegate` (`t-run.sh`).
+
 ## delegate in short
-In Claude Code: `/delegate <task>` hands the task to Antigravity (default worker): it checks the environment, splits the task into parts, recommends a model per part and parallel windows when worth it, then sends it. `/delegate codex <task>` uses Codex instead. Scripts:
+In Claude Code: `/delegate <task>` hands the task to Antigravity (default worker): it checks the environment, splits the task into parts, recommends a model per part and parallel windows when worth it, then sends it. `/delegate codex app <task>` sends it to a thread in the Codex desktop app (`cdx`), where you can watch it and approve commands; `/delegate codex <task>` runs headless Codex CLI with a JSON report. Scripts:
 ```bash
 d=~/.claude/skills/delegate/scripts
 python3 $d/ag_env.py <repo>                # Antigravity app, quota, device, rules/skills/MCP/permissions/hooks; static part only when changed

@@ -65,7 +65,7 @@ def sandbox_probe(repo, label, cmd):
 
 def model_line():
     # Model mặc định lấy từ t-run.sh; kiểm còn trong models_cache và còn effort max.
-    m = re.search(r"-m (\S+)", (pathlib.Path(__file__).parent / "t-run.sh").read_text())
+    m = re.search(r"-m (?:\$\{CODEX_MODEL:-)?([^\s}]+)", (pathlib.Path(__file__).parent / "t-run.sh").read_text())
     slug = m[1] if m else "?"
     try:
         models = json.loads((CODEX / "models_cache.json").read_text())
