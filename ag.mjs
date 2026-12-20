@@ -386,7 +386,7 @@ async function selectModel(c, words) {
 }
 
 
-// Neon High costs about twice Hydrogen, so it needs a chat where a cheaper model already failed.
+// Neon High costs about twice Helium, so it needs a chat where a cheaper model already failed.
 const isTopTier = name => /neon/i.test(name) && /\b(extra|high)\b/i.test(name);
 async function checkTier(c, name) {
   if (!isTopTier(name)) return;
@@ -396,7 +396,8 @@ async function checkTier(c, name) {
 }
 
 // New chats get a known model, never whatever the new-chat page last had (it may be a costly one).
-const DEFAULT_MODEL = 'gemini 4 hydrogen high';
+// "helium", not "gemini 4 helium": the picker label (Gemini Helium / Gemini 4 Helium) is matched by substring
+const DEFAULT_MODEL = 'helium high';
 async function newChat(c) {
   if (!PANE) await noSplit(c, 'ag new');
   if (o.model !== 'keep') await checkTier(c, o.model || DEFAULT_MODEL);
@@ -518,7 +519,7 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
   ag ask "<prompt>" [--new [--model "<name> <effort>"|keep]] [--no-wait] [--queue] [--timeout 600] [--max-chars 4000] [--project <name|path|keep>]
                                  send a prompt; by default waits and prints the agent's reply.
                                  --new picks the Antigravity project that contains the current directory
-                                 (or --project) and sets --model (default: gemini 4 hydrogen high; keep = leave as is);
+                                 (or --project) and sets --model (default: helium high; keep = leave as is);
                                  without --new it refuses if the open chat is another project's
   ag project [<name|path>]       list projects (folder, [cwd], [selected]) / select one on the new-chat page
                                  --queue also sends while the agent works: the prompt waits in the app's queue until then
@@ -538,7 +539,7 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
                                  last = No + optional text for the agent); ag answer skip
   ag click "<button text>"       click any button in the conversation
   ag model ["<name>" [low|medium|high|extra]]
-                                 no args: list models; else pick one (name can be partial, e.g. hydrogen high)
+                                 no args: list models; else pick one (name can be partial, e.g. helium high)
   ag quota                       account limits left (weekly, 5h) per model family, from the model menu's View Usage
   ag usage [<conversation-id>]   tokens of a conversation from the app's local DB (default: most recently active):
                                  turns, new input, cached %, output, context/limit, minutes since last activity
@@ -665,7 +666,7 @@ if (cmd === 'approve' && 'selftest' in o) {
   const ok = [/^(?:devlock test( --only \w+(\/\w+){0,2})+)$/], yes = 'devlock test --only A/B';
   const bad = ['devlock test --only A/B; rm x', 'devlock test --only A/B\nrm x', 'x devlock test --only A/B', 'devlock test --only $(x)', '', undefined];
   if (!approvable(yes, ok) || bad.some(b => approvable(b, ok)) || approvable('ls; rm x', [/^(?:.*)$/])) die('selftest failed');
-  if (!isTopTier('gemini 4 neon high') || !isTopTier('Gemini 4 Neon Extra High') || isTopTier('gemini 4 neon medium') || isTopTier('gemini 4 hydrogen high') || isTopTier('orchestrator high')) die('model selftest failed');
+  if (!isTopTier('gemini 4 neon high') || !isTopTier('Gemini 4 Neon Extra High') || isTopTier('gemini 4 neon medium') || isTopTier('helium high') || isTopTier('orchestrator high')) die('model selftest failed');
   console.log('selftest OK'); process.exit(0);
 }
 if (cmd === 'lanes') { await printLanes(); process.exit(0); }
