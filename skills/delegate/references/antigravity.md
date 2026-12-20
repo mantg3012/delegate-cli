@@ -38,7 +38,7 @@ FAQ Antigravity (https://antigravity.google/docs/faq/, đọc 2026-11-26) ghi d�
 ## Swarm
 1. Preset AUTO trước (bước 1 của SKILL.md), để ít câu hỏi quyền.
 2. Gửi: `ag ask --new --no-wait --model "<model>" "/swarm $(cat <brief>)"`, ghi id hội thoại (`ag list -n 3`). Chat này thành coordinator.
-   Model swarm (người dùng, 2026-12-07): chỉ `gemini 4 neon medium` hoặc `gemini 4 neon high` (cần `--after-fail`); Orchestrator cũng vậy: `orchestrator medium` / `orchestrator high`, không bao giờ `extra` (`--model "orchestrator"` không kèm effort ra Extra High). Brief ghi cùng model đó cho mọi worker.
+   Model swarm (người dùng, 2026-12-07): chỉ `gemini neon medium` hoặc `gemini neon high` (cần `--after-fail`); Orchestrator cũng vậy: `orchestrator medium` / `orchestrator high`, không bao giờ `extra` (`--model "orchestrator"` không kèm effort ra Extra High). Brief ghi cùng model đó cho mọi worker.
 3. Theo dõi tới khi xong, không bỏ giữa chừng. Lặp: `ag wait --timeout 3000` (Bash `run_in_background`), rồi:
    - `waiting-input`: câu hỏi quyền của worker hiện trong chat coordinator; duyệt bằng `ag answer` theo luật của skill `antigravity-desktop`, rồi `ag wait` lại.
    - `idle`: `ag swarm` đọc board. Còn task chưa xong hoặc worker `Blocked` → đọc `ag last -n 1`, trả lời coordinator nếu nó hỏi, rồi `ag wait` lại. Mọi task xong → đọc report.

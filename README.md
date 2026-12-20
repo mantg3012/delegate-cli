@@ -43,7 +43,7 @@ Run `./install.sh` in this folder. Then run `ag quit && ag start` and `ag doctor
 ag status                       # idle | idle-bg | running | waiting-input, open conversation, model, bg (this chat's background work), tasks
 ag wait                         # waits through idle-bg (this chat's background command/subagent) + 90s grace; --no-bg to skip
 ag ask --new "Summarize README" # new chat in this folder's project, send, wait, print the reply
-ag ask --new --model "gemini 4 neon medium" "…"  # new chats default to helium high
+ag ask --new --model "gemini neon medium" "…"  # new chats default to helium high
 ag ask "Continue"               # send into the OPEN conversation (refused if it is another project's)
 ag ask --no-wait "..."          # send and return at once; later: ag wait
 ag steer "Use X instead"        # the busy agent reads it now; plain `ag steer` pushes prompts already queued (status: queued)

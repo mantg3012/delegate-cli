@@ -390,13 +390,13 @@ async function selectModel(c, words) {
 const isTopTier = name => /neon/i.test(name) && /\b(extra|high)\b/i.test(name);
 async function checkTier(c, name) {
   if (!isTopTier(name)) return;
-  if (!o['after-fail']) die(`"${name}" needs --after-fail <chat id>: the chat where a cheaper model failed at this task. Start with "gemini 4 neon medium" or "${DEFAULT_MODEL}"`);
+  if (!o['after-fail']) die(`"${name}" needs --after-fail <chat id>: the chat where a cheaper model failed at this task. Start with "gemini neon medium" or "${DEFAULT_MODEL}"`);
   const known = await c.run((S, id) => [...document.querySelectorAll(S.convRow)].filter(r => r.dataset.cascadeId.startsWith(id)).length, o['after-fail'].toLowerCase());
   if (known !== 1) die(`--after-fail ${o['after-fail']}: ${known || 'no'} chats in the sidebar match (see ag list)`);
 }
 
 // New chats get a known model, never whatever the new-chat page last had (it may be a costly one).
-// "helium", not "gemini 4 helium": the picker label (Gemini Helium / Gemini 4 Helium) is matched by substring
+// the picker labels are "Gemini Helium", "Gemini Neon" (no "4" since 2026-12); names match by substring
 const DEFAULT_MODEL = 'helium high';
 async function newChat(c) {
   if (!PANE) await noSplit(c, 'ag new');
@@ -666,7 +666,7 @@ if (cmd === 'approve' && 'selftest' in o) {
   const ok = [/^(?:devlock test( --only \w+(\/\w+){0,2})+)$/], yes = 'devlock test --only A/B';
   const bad = ['devlock test --only A/B; rm x', 'devlock test --only A/B\nrm x', 'x devlock test --only A/B', 'devlock test --only $(x)', '', undefined];
   if (!approvable(yes, ok) || bad.some(b => approvable(b, ok)) || approvable('ls; rm x', [/^(?:.*)$/])) die('selftest failed');
-  if (!isTopTier('gemini 4 neon high') || !isTopTier('Gemini 4 Neon Extra High') || isTopTier('gemini 4 neon medium') || isTopTier('helium high') || isTopTier('orchestrator high')) die('model selftest failed');
+  if (!isTopTier('gemini neon high') || !isTopTier('Gemini Neon Extra High') || isTopTier('gemini neon medium') || isTopTier('helium high') || isTopTier('orchestrator high')) die('model selftest failed');
   console.log('selftest OK'); process.exit(0);
 }
 if (cmd === 'lanes') { await printLanes(); process.exit(0); }
@@ -950,7 +950,7 @@ try {
 
     case 'quota': await quota(c); break;
 
-    case 'model': { await checkTier(c, o._.slice(1).join(' ')); const m = await selectModel(c, o._.slice(1)); if (m) console.log(m); break; }
+    case 'model': { await checkTier(c, o._.slice(1).join(' ')); const m = await selectModel(c, o._.slice(1).join(' ').split(/\s+/).filter(Boolean)); if (m) console.log(m); break; }
 
     case 'stop': {
       const ok = await c.run(S => { const b = S.one(S.stop); if (b) b.click(); return !!b; });

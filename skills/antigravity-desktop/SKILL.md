@@ -73,8 +73,8 @@ Tell the user in one line: continued `<title>` or new chat, and why.
 User named one → use it. Continuing → keep the chat's model (a change breaks the cache); never change an open chat's model unasked. New chat → lowest tier that fits (Neon ≈ 2x Helium):
 1. Easy (explain, summarize, rename, docs, obvious one-file edit) → `--model "helium medium"`
 2. Normal, default (feature or known-cause fix in 1-3 files, tests, small UI) → `helium high` (used when `--model` is omitted)
-3. Hard (many files, cross-file debugging, interface refactor, long implement-and-test) → `--model "orchestrator"` (planner Neon reads and plans, Helium edits and tests; Google: near-Carbon results, 24% less quota). One agent, not parallel; planner/executor are set in the app (Settings > Models). Not offered (`ag model` lists names) → `gemini 4 neon medium`
-4. Very hard, and a cheaper model already failed at it → `--model "gemini 4 neon high" --after-fail <that chat's id>`; `ag` refuses Neon High without it
+3. Hard (many files, cross-file debugging, interface refactor, long implement-and-test) → `--model "orchestrator"` (planner Neon reads and plans, Helium edits and tests; Google: near-Carbon results, 24% less quota). One agent, not parallel; planner/executor are set in the app (Settings > Models). Not offered (`ag model` lists names) → `gemini neon medium`
+4. Very hard, and a cheaper model already failed at it → `--model "gemini neon high" --after-fail <that chat's id>`; `ag` refuses Neon High without it
 
 - Use `ag ask --new --model "<name> <effort>" "…"`; a new chat never inherits the app's last model. Model unavailable → `ag model` to list, fall back to the default, tell the user.
 - Say which tier and why in one line. A tier-1/2 task that fails or gets stuck → retry once a tier up in a new chat.

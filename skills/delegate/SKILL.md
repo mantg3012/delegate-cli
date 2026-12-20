@@ -34,8 +34,8 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
    | --- | --- |
    | Dễ: giải thích, tóm tắt, docs, đổi tên, sửa 1 file rõ chỗ | `helium medium` |
    | Bình thường: feature/fix rõ nguyên nhân 1–3 file, viết test, UI nhỏ, research đọc nhiều file | `helium high` |
-   | Khó: nhiều file, debug chéo file, refactor interface, implement + test dài | `gemini 4 neon medium`; `orchestrator high` chỉ khi cần tự chia việc, không bao giờ để mặc định Extra High |
-   | Rất khó: phần đã hỏng một lần ở model thấp hơn (hay gặp: kiến trúc, migration, concurrency, performance, bảo mật; các việc này bắt đầu từ `gemini 4 neon medium`) | `gemini 4 neon high --after-fail <chat đã hỏng>` |
+   | Khó: nhiều file, debug chéo file, refactor interface, implement + test dài | `gemini neon medium`; `orchestrator high` chỉ khi cần tự chia việc, không bao giờ để mặc định Extra High |
+   | Rất khó: phần đã hỏng một lần ở model thấp hơn (hay gặp: kiến trúc, migration, concurrency, performance, bảo mật; các việc này bắt đầu từ `gemini neon medium`) | `gemini neon high --after-fail <chat đã hỏng>` |
    Gemini `THẤP`: dùng quota riêng của Claude/GPT trong Antigravity: `claude sonnet 5.5 high` thay cho Helium/Orchestrator, `claude opus 5.5 high` thay cho Neon. Cả hai family thấp: báo người dùng (chờ reset, hoặc Claude tự làm phần nhỏ). Phần tier 1–2 thất bại hoặc kẹt → thử lại một lần ở tier trên, chat mới.
 5. **Song song hay nối tiếp.** Đề xuất song song chỉ khi đủ cả 4: ≥2 phần độc lập, không chung file sửa; mỗi phần ước ≥ ~10 phút; family model dùng còn ≥ 40% ở giới hạn 5 giờ; không hai phần cùng cần máy thật (máy thật: một phần một lúc, phần cần máy chạy nối tiếp ở cuối). Giá mỗi worker thêm: ~17–23k token turn đầu (quota Antigravity, không cache) + ~3k token Claude (1 spec + 1 report). Thời gian: song song ≈ phần lớn nhất + ~3 phút; nối tiếp ≈ tổng.
    Cách chạy (tối đa 3 phần cùng lúc, mỗi phần một pane `AG_PANE` trong cùng một cửa sổ để người dùng theo dõi; `ag panes --new` tự chia thành 2 cột / lưới 2x2, quá 4 pane thì mở cửa sổ mới):
