@@ -157,7 +157,7 @@ const pState = S => {
       const id = S.one(S.paneCascade)?.dataset.quotablePaneCascadeId;
       // an unsplit window keeps its crumbs in the window title bar, outside the pane
       const solo = document.querySelectorAll(S.paneEl).length === 1;
-      return { conversation: crumb('Conversation') ? `${crumb('Conversation')} - ${crumb('Project')}` : solo ? document.title.replace(/ - Antigravity$/, '') : 'Antigravity', url: id ? '/c/' + id : '/' };
+      return { conversation: crumb('Conversation') ? `${crumb('Conversation')} - ${crumb('Project') || 'Outside of Project'}` : solo ? document.title.replace(/ - Antigravity$/, '') : 'Antigravity', url: id ? '/c/' + id : '/' };
     })() : { conversation: document.title.replace(/ - Antigravity$/, ''), url: location.pathname }),
     model: S.one(S.model)?.innerText.trim(),
     project: S.one(S.project)?.innerText.trim(),
@@ -686,7 +686,7 @@ try {
         const crumb = k => [...p.querySelectorAll(S.crumb)].map(b => b.getAttribute('aria-label') || '').find(l => l.startsWith(k + ': '))?.slice(k.length + 2);
         return { id: p.dataset.paneId, area: r.width * r.height, wide: r.width >= r.height,
           state: p.querySelector(S.ask) ? 'waiting-input' : p.querySelector(S.stop) ? 'running' : 'idle',
-          conversation: crumb('Conversation') ? `${crumb('Conversation')} - ${crumb('Project')}` : p.querySelector(S.paneCascade) ? document.title.replace(/ - Antigravity$/, '') : 'new chat' };
+          conversation: crumb('Conversation') ? `${crumb('Conversation')} - ${crumb('Project') || 'Outside of Project'}` : p.querySelector(S.paneCascade) ? document.title.replace(/ - Antigravity$/, '') : 'new chat' };
       }));
       let list = await panes();
       const claim = join(tmpdir(), `ag-${c.id.slice(0, 8)}.pane-1`);
@@ -967,7 +967,7 @@ try {
       // conversation-only selectors are only checked when a conversation is open
       const r = await c.run(S => Object.fromEntries(Object.entries(S).filter(([k, v]) => k !== 'pane' && typeof v === 'string').map(([k, v]) => [k, S.all(v).length])));
       const inConv = r.convView > 0;
-      const optional = new Set(['stop', 'send', 'worked', 'turnCards', 'mention', 'idleStatus', 'paneMore', 'rowBusy', ...(PANE ? ['paneEl', 'newChat', 'convRow'] : []),...Object.keys(r).filter(k => /^(ask|menu)/.test(k)),...(inConv ? ['project'] : ['convView', 'user', 'userText', 'agent', 'crumb', 'paneCascade'])]);
+      const optional = new Set(['stop', 'send', 'worked', 'turnCards', 'mention', 'idleStatus', 'paneMore', 'rowBusy', 'queued', 'paneClose', ...(PANE ? ['paneEl', 'newChat', 'convRow'] : []),...Object.keys(r).filter(k => /^(ask|menu)/.test(k)),...(inConv ? ['project'] : ['convView', 'user', 'userText', 'agent', 'crumb', 'paneCascade', 'paneEl'])]);
       let bad = 0;
       for (const [k, n] of Object.entries(r)) if (!n && !optional.has(k)) { bad++; console.log(`FAIL ${k}: ${SEL[k]}`); }
       if (bad) process.exitCode = 1; else console.log(`ok: all ${Object.keys(r).length} selectors match`); break;

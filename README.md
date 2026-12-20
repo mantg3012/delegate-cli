@@ -91,7 +91,7 @@ Antigravity keeps each project's folders in `~/.gemini/config/projects/*.json`. 
 - **Approval cards** only appear when Antigravity's permission preset asks for them (e.g. "Request Review"; the "Default" preset runs many commands on its own). `ag` cannot change the preset; set it in the app.
 - `ag ask --new` creates a new conversation in the sidebar every time.
 - **When Antigravity updates**, its UI may change and break `ag`. Run `ag doctor`; a `FAIL` line names the selector to fix in the `SEL` block at the top of `ag.mjs`.
-- Tested against the Antigravity UI of 2026-11-25.
+- Tested against the Antigravity UI of 2026-12-20 (model menu: Gemini Neon, Carbon, Helium, Hydrogen, Claude, Orchestrator).
 
 ## cdx: Codex desktop threads
 ```bash

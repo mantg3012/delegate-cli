@@ -21,7 +21,7 @@ FAQ Antigravity (https://antigravity.google/docs/faq/, đọc 2026-11-26) ghi d�
 5. `waiting-input` (agent xin chạy lệnh): output đã kèm lệnh; duyệt bằng `ag answer <n>` theo luật của skill `antigravity-desktop`, rồi quay lại bước 4. Để khỏi trông: `ag wait --approve <skill delegate>/references/approve-ios.txt` tự duyệt một lần các lệnh `devlock` an toàn, gặp lệnh khác thì dừng và báo. MCP tool của Antigravity mặc định cũng hỏi duyệt.
 6. Trả lời `needs_answer` / resume: trước hết `ag usage <id>`: `age` > ~15 phút và `ctx` lớn thì cache đã nguội, cân nhắc new chat với tóm tắt ngắn (luật "New chat or continue" của skill). Continue: chạy song song thì pane của worker vẫn giữ chat, gửi thẳng bằng `AG_PANE=<pane>`; không split mà cửa sổ đang mở hội thoại khác thì `ag open <id>` trước, rồi `ag ask --no-wait "$(cat .ai/specs/<slug>.answer<n>.txt)"` và quay lại bước 4.
 
-## Bẫy (đo được 2026-11-30, Orchestrator Gemini 4 Neon High)
+## Bẫy (đo được 2026-11-30, Orchestrator, planner Gemini Neon High)
 - **Build nền rồi dừng lượt.** Gemini hay chạy `xcodebuild` dạng background task rồi kết thúc lượt; agent tự thức dậy khi task thoát. `ag status` báo `idle-bg` + `bg` (dòng trạng thái của chính hội thoại: "1 task running", "Waiting for subagent"; `tasks` là lệnh của cả app, chỉ để tham khảo), `ag wait` chờ qua `idle-bg` và thêm 90 giây sau khi task cuối thoát, nên một `ag wait` là đủ, không cần tự `pgrep`/nhắc. Spec có build/test vẫn ghi "Chạy xcodebuild ở FOREGROUND, chờ exit code" để bớt vòng.
 - **Nhắn agent đang bận: `ag steer "<tin>"`.** Agent đọc ngay, lệnh nền (build, test) vẫn chạy tiếp (kiểm 2026-12-16). `ag ask` từ chối khi `running`/`idle-bg`; `ag ask --queue` chỉ bỏ tin vào "Queued Messages", agent đọc khi lượt và lệnh nền xong. `ag status` có `queued: n` là còn tin chưa đọc: `ag steer` (không tin) để đẩy đi. Chỉ steer khi tin đổi việc agent đang làm, tin khác thì chờ.
 - **Chỉ nhắc khi chắc agent đã dừng hẳn:** `ag wait` trả `idle` (không phải `idle-bg`) và tin cuối không phải report JSON. Tối đa 2–3 lần, sau đó báo người dùng.
@@ -38,7 +38,7 @@ FAQ Antigravity (https://antigravity.google/docs/faq/, đọc 2026-11-26) ghi d�
 ## Swarm
 1. Preset AUTO trước (bước 1 của SKILL.md), để ít câu hỏi quyền.
 2. Gửi: `ag ask --new --no-wait --model "<model>" "/swarm $(cat <brief>)"`, ghi id hội thoại (`ag list -n 3`). Chat này thành coordinator.
-   Model swarm (người dùng, 2026-12-07): chỉ `gemini neon medium` hoặc `gemini neon high` (cần `--after-fail`); Orchestrator cũng vậy: `orchestrator medium` / `orchestrator high`, không bao giờ `extra` (`--model "orchestrator"` không kèm effort ra Extra High). Brief ghi cùng model đó cho mọi worker.
+   Model swarm (người dùng, 2026-12-07): chỉ `gemini neon medium` hoặc `gemini neon high` (cần `--after-fail`); Orchestrator: `--model "orchestrator"` (từ 2026-12-20 menu không còn mức effort cho Orchestrator; effort ghi kèm bị bỏ qua). Brief ghi cùng model đó cho mọi worker.
 3. Theo dõi tới khi xong, không bỏ giữa chừng. Lặp: `ag wait --timeout 3000` (Bash `run_in_background`), rồi:
    - `waiting-input`: câu hỏi quyền của worker hiện trong chat coordinator; duyệt bằng `ag answer` theo luật của skill `antigravity-desktop`, rồi `ag wait` lại.
    - `idle`: `ag swarm` đọc board. Còn task chưa xong hoặc worker `Blocked` → đọc `ag last -n 1`, trả lời coordinator nếu nó hỏi, rồi `ag wait` lại. Mọi task xong → đọc report.
