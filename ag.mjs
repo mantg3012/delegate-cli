@@ -157,7 +157,7 @@ const pState = S => {
       const id = S.one(S.paneCascade)?.dataset.quotablePaneCascadeId;
       // an unsplit window keeps its crumbs in the window title bar, outside the pane
       const solo = document.querySelectorAll(S.paneEl).length === 1;
-      return { conversation: crumb('Conversation') ? `${crumb('Conversation')} - ${crumb('Project')}` : solo ? document.title.replace(/ - Antigravity$/, '') : 'Antigravity', url: id ? '/c/' + id : '/' };
+      return { conversation: crumb('Conversation') ? `${crumb('Conversation')} - ${crumb('Project') || 'Outside of Project'}` : solo ? document.title.replace(/ - Antigravity$/, '') : 'Antigravity', url: id ? '/c/' + id : '/' };
     })() : { conversation: document.title.replace(/ - Antigravity$/, ''), url: location.pathname }),
     model: S.one(S.model)?.innerText.trim(),
     project: S.one(S.project)?.innerText.trim(),
@@ -386,17 +386,18 @@ async function selectModel(c, words) {
 }
 
 
-// Neon High costs about twice Hydrogen, so it needs a chat where a cheaper model already failed.
+// Neon High costs about twice Helium, so it needs a chat where a cheaper model already failed.
 const isTopTier = name => /neon/i.test(name) && /\b(extra|high)\b/i.test(name);
 async function checkTier(c, name) {
   if (!isTopTier(name)) return;
-  if (!o['after-fail']) die(`"${name}" needs --after-fail <chat id>: the chat where a cheaper model failed at this task. Start with "gemini 4 neon medium" or "${DEFAULT_MODEL}"`);
+  if (!o['after-fail']) die(`"${name}" needs --after-fail <chat id>: the chat where a cheaper model failed at this task. Start with "gemini neon medium" or "${DEFAULT_MODEL}"`);
   const known = await c.run((S, id) => [...document.querySelectorAll(S.convRow)].filter(r => r.dataset.cascadeId.startsWith(id)).length, o['after-fail'].toLowerCase());
   if (known !== 1) die(`--after-fail ${o['after-fail']}: ${known || 'no'} chats in the sidebar match (see ag list)`);
 }
 
 // New chats get a known model, never whatever the new-chat page last had (it may be a costly one).
-const DEFAULT_MODEL = 'gemini 4 hydrogen high';
+// the picker labels are "Gemini Helium", "Gemini Neon" (no "4" since 2026-12); names match by substring
+const DEFAULT_MODEL = 'helium high';
 async function newChat(c) {
   if (!PANE) await noSplit(c, 'ag new');
   if (o.model !== 'keep') await checkTier(c, o.model || DEFAULT_MODEL);
@@ -518,7 +519,7 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
   ag ask "<prompt>" [--new [--model "<name> <effort>"|keep]] [--no-wait] [--queue] [--timeout 600] [--max-chars 4000] [--project <name|path|keep>]
                                  send a prompt; by default waits and prints the agent's reply.
                                  --new picks the Antigravity project that contains the current directory
-                                 (or --project) and sets --model (default: gemini 4 hydrogen high; keep = leave as is);
+                                 (or --project) and sets --model (default: helium high; keep = leave as is);
                                  without --new it refuses if the open chat is another project's
   ag project [<name|path>]       list projects (folder, [cwd], [selected]) / select one on the new-chat page
                                  --queue also sends while the agent works: the prompt waits in the app's queue until then
@@ -538,7 +539,7 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
                                  last = No + optional text for the agent); ag answer skip
   ag click "<button text>"       click any button in the conversation
   ag model ["<name>" [low|medium|high|extra]]
-                                 no args: list models; else pick one (name can be partial, e.g. hydrogen high)
+                                 no args: list models; else pick one (name can be partial, e.g. helium high)
   ag quota                       account limits left (weekly, 5h) per model family, from the model menu's View Usage
   ag usage [<conversation-id>]   tokens of a conversation from the app's local DB (default: most recently active):
                                  turns, new input, cached %, output, context/limit, minutes since last activity
@@ -665,7 +666,7 @@ if (cmd === 'approve' && 'selftest' in o) {
   const ok = [/^(?:devlock test( --only \w+(\/\w+){0,2})+)$/], yes = 'devlock test --only A/B';
   const bad = ['devlock test --only A/B; rm x', 'devlock test --only A/B\nrm x', 'x devlock test --only A/B', 'devlock test --only $(x)', '', undefined];
   if (!approvable(yes, ok) || bad.some(b => approvable(b, ok)) || approvable('ls; rm x', [/^(?:.*)$/])) die('selftest failed');
-  if (!isTopTier('gemini 4 neon high') || !isTopTier('Gemini 4 Neon Extra High') || isTopTier('gemini 4 neon medium') || isTopTier('gemini 4 hydrogen high') || isTopTier('orchestrator high')) die('model selftest failed');
+  if (!isTopTier('gemini neon high') || !isTopTier('Gemini Neon Extra High') || isTopTier('gemini neon medium') || isTopTier('helium high') || isTopTier('orchestrator high')) die('model selftest failed');
   console.log('selftest OK'); process.exit(0);
 }
 if (cmd === 'lanes') { await printLanes(); process.exit(0); }
@@ -685,7 +686,7 @@ try {
         const crumb = k => [...p.querySelectorAll(S.crumb)].map(b => b.getAttribute('aria-label') || '').find(l => l.startsWith(k + ': '))?.slice(k.length + 2);
         return { id: p.dataset.paneId, area: r.width * r.height, wide: r.width >= r.height,
           state: p.querySelector(S.ask) ? 'waiting-input' : p.querySelector(S.stop) ? 'running' : 'idle',
-          conversation: crumb('Conversation') ? `${crumb('Conversation')} - ${crumb('Project')}` : p.querySelector(S.paneCascade) ? document.title.replace(/ - Antigravity$/, '') : 'new chat' };
+          conversation: crumb('Conversation') ? `${crumb('Conversation')} - ${crumb('Project') || 'Outside of Project'}` : p.querySelector(S.paneCascade) ? document.title.replace(/ - Antigravity$/, '') : 'new chat' };
       }));
       let list = await panes();
       const claim = join(tmpdir(), `ag-${c.id.slice(0, 8)}.pane-1`);
@@ -949,7 +950,7 @@ try {
 
     case 'quota': await quota(c); break;
 
-    case 'model': { await checkTier(c, o._.slice(1).join(' ')); const m = await selectModel(c, o._.slice(1)); if (m) console.log(m); break; }
+    case 'model': { await checkTier(c, o._.slice(1).join(' ')); const m = await selectModel(c, o._.slice(1).join(' ').split(/\s+/).filter(Boolean)); if (m) console.log(m); break; }
 
     case 'stop': {
       const ok = await c.run(S => { const b = S.one(S.stop); if (b) b.click(); return !!b; });
@@ -966,7 +967,7 @@ try {
       // conversation-only selectors are only checked when a conversation is open
       const r = await c.run(S => Object.fromEntries(Object.entries(S).filter(([k, v]) => k !== 'pane' && typeof v === 'string').map(([k, v]) => [k, S.all(v).length])));
       const inConv = r.convView > 0;
-      const optional = new Set(['stop', 'send', 'worked', 'turnCards', 'mention', 'idleStatus', 'paneMore', 'rowBusy', ...(PANE ? ['paneEl', 'newChat', 'convRow'] : []),...Object.keys(r).filter(k => /^(ask|menu)/.test(k)),...(inConv ? ['project'] : ['convView', 'user', 'userText', 'agent', 'crumb', 'paneCascade'])]);
+      const optional = new Set(['stop', 'send', 'worked', 'turnCards', 'mention', 'idleStatus', 'paneMore', 'rowBusy', 'queued', 'paneClose', ...(PANE ? ['paneEl', 'newChat', 'convRow'] : []),...Object.keys(r).filter(k => /^(ask|menu)/.test(k)),...(inConv ? ['project'] : ['convView', 'user', 'userText', 'agent', 'crumb', 'paneCascade', 'paneEl'])]);
       let bad = 0;
       for (const [k, n] of Object.entries(r)) if (!n && !optional.has(k)) { bad++; console.log(`FAIL ${k}: ${SEL[k]}`); }
       if (bad) process.exitCode = 1; else console.log(`ok: all ${Object.keys(r).length} selectors match`); break;

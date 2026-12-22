@@ -27,7 +27,7 @@ A window can be split into panes, one chat each; with `AG_PANE=<id>` every comma
 | `ag list [-n 10]` / `ag open <id>` / `ag new` | newest chats (short id, age like `6m` or `open`, title) / open one / new-chat page in cwd's project. In a split window both need `AG_PANE` and replace that pane's chat, layout kept | |
 | `ag panes [--new\|--open <chat id>\|--close]` | the window's panes / split off a new-chat pane (biggest pane, along its longer side, max 4) / same, loading an existing chat / close your pane (agent keeps working) | `6439F9C3/pane-2 idle <chat - project>` / `6439F9C3/pane-5` |
 | `ag project [<name\|path>]` | list projects (`[cwd]`, `[selected]`) / select one on the new-chat page | |
-| `ag model ["<name>" effort]` | list models / pick one, e.g. `ag model hydrogen high` | |
+| `ag model ["<name>" effort]` | list models / pick one, e.g. `ag model helium high` | |
 | `ag quota` | account limits left (weekly, 5h) for Gemini and for Claude/GPT models, from the model menu's View Usage | `Gemini Models: Weekly limit 100% left, 5h limit 100% left` |
 | `ag usage [<id>]` | tokens of a chat from the app's local DB, no CDP (default: most recently active) | `turns= cached=% ctx=/limit age=m` |
 | `ag archive <id> [<id> …]` | archive old sidebar chats (restorable in the app); refuses one that is open in any window/pane or still working. Only chats you made or the user named | `archived <id> <title>` |
@@ -70,11 +70,11 @@ Otherwise start a new chat. If it is long, put a short state summary (files touc
 Tell the user in one line: continued `<title>` or new chat, and why.
 
 ## Choosing a model
-User named one → use it. Continuing → keep the chat's model (a change breaks the cache); never change an open chat's model unasked. New chat → lowest tier that fits (Neon ≈ 2x Hydrogen):
-1. Easy (explain, summarize, rename, docs, obvious one-file edit) → `--model "gemini 4 hydrogen medium"`
-2. Normal, default (feature or known-cause fix in 1-3 files, tests, small UI) → `gemini 4 hydrogen high` (used when `--model` is omitted)
-3. Hard (many files, cross-file debugging, interface refactor, long implement-and-test) → `gemini 4 neon medium`. `orchestrator high` (planner Neon, Hydrogen edits and tests) only when the agent must split the work itself; `ag` ignores the effort you pass for it and uses the one set in the app (Settings > Models), so check `model` in `ag status` is not Extra High
-4. Very hard, and Neon Medium already failed at it → `--model "gemini 4 neon high" --after-fail <that chat's id>`; `ag` refuses Neon High without it
+User named one → use it. Continuing → keep the chat's model (a change breaks the cache); never change an open chat's model unasked. New chat → lowest tier that fits (Neon ≈ 2x Helium):
+1. Easy (explain, summarize, rename, docs, obvious one-file edit) → `--model "helium medium"`
+2. Normal, default (feature or known-cause fix in 1-3 files, tests, small UI) → `helium high` (used when `--model` is omitted)
+3. Hard (many files, cross-file debugging, interface refactor, long implement-and-test) → `gemini neon medium`. `orchestrator` (planner Neon, Helium edits and tests) only when the agent must split the work itself; its menu entry has no effort, the app sets it (Settings > Models), so check `model` in `ag status` is not Extra High
+4. Very hard, and Neon Medium already failed at it → `--model "gemini neon high" --after-fail <that chat's id>`; `ag` refuses Neon High without it
 
 - Use `ag ask --new --model "<name> <effort>" "…"`; a new chat never inherits the app's last model. Model unavailable → `ag model` to list, fall back to the default, tell the user.
 - Say which tier and why in one line. A tier-1/2 task that fails or gets stuck → retry once a tier up in a new chat.

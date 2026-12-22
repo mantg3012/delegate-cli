@@ -23,7 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 APPROVE = HERE.parent / "references" / "approve-ios.txt"
-REVIEW_MODEL = "gemini 4 hydrogen high"
+REVIEW_MODEL = "helium high"
 MAX_ROUNDS = 2
 WAIT_S = 3000
 PANE_WAIT_S = 1800

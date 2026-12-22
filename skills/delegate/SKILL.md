@@ -1,7 +1,7 @@
 ---
 name: delegate
 description: Claude làm coordinator, giao việc cho worker mặc định là agent trong app Antigravity desktop (qua `ag`); Codex CLI, gemini, opencode chỉ khi người dùng nêu tên. Kiểm môi trường, chia task thành phần, đề xuất chạy song song và model hợp từng phần, rồi giao - implement nhiều bước, viết và chạy test, research lấy context, review read-only - trả lời câu hỏi của worker và nhận report gọn, tiết kiệm token và quota. Gõ `/delegate <task>`, hoặc `/delegate codex …`. Dùng khi người dùng bảo "giao cho antigravity/ag/codex/gemini/opencode", "delegate", "để sub-agent làm", "chạy song song", hoặc khi một task tốn nhiều token. Không dùng ai-task.
-argument-hint: "[codex|antigravity] [task]"
+argument-hint: "[codex|codex app|antigravity] [task]"
 ---
 
 # Claude điều phối, worker làm
@@ -12,7 +12,7 @@ Claude là COORDINATOR: plan, viết spec, giao việc, trả lời câu hỏi c
 
 ## Chọn worker (trước mọi việc khác)
 Mặc định **Antigravity**, không hỏi (gói Codex hết hạn 2026-11-30, không gia hạn).
-- Từ đầu tiên của đối số (hoặc lời người dùng) là `codex` → Codex (nhắc một dòng: gói đã hết, có thể lỗi đăng nhập/quota); `gemini`/`opencode`/`agy` → CLI đó; `antigravity`/`ag` hoặc không nêu → Antigravity. Phần còn lại là task.
+- Từ đầu tiên của đối số (hoặc lời người dùng) là `codex` → Codex CLI chạy ngầm (nhắc một dòng: gói đã hết, có thể lỗi đăng nhập/quota); `codex app`/`codex desktop` hoặc người dùng muốn xem trong app Codex → Codex desktop qua `cdx`; `gemini`/`opencode`/`agy` → CLI đó; `antigravity`/`ag` hoặc không nêu → Antigravity. Phần còn lại là task.
 - Lần giao Antigravity đầu tiên trong session: báo rủi ro ToS một dòng (`references/antigravity.md`) rồi làm tiếp.
 - Không có task trong đối số: hỏi người dùng cần giao việc gì (văn bản thường, không cần dialog).
 
@@ -29,13 +29,13 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
    Claude: `get_usage` nếu có tool đó (5 giờ/tuần, context %); không có thì ghi "không đo được".
 2. **Task lớn thì plan trước:** nhiều bước, nhiều file, thiết kế chưa chốt, hoặc ước worker chạy > ~30 phút → đề xuất người dùng plan trước (EnterPlanMode; họ duyệt mới vào), khảo sát nhẹ và chốt thiết kế rồi mới viết spec. Task nhỏ hoặc đã rõ: bỏ qua.
 3. **Chia nhỏ:** tách task thành phần (màn, module, section, câu hỏi research). Mỗi phần ghi: file sửa (hoặc read-only), phụ thuộc phần nào, cần máy thật không, ước phút. Hai phần phụ thuộc nhau hoặc sửa chung file (strings, project file, route, DI) → gộp thành một phần, hoặc chạy nối tiếp. Phần nhỏ đến mức spec dài hơn code → Claude tự làm.
-4. **Model mỗi phần** (thấp nhất mà đủ; Neon ≈ 2× Hydrogen; tên đúng theo `ag model`):
+4. **Model mỗi phần** (thấp nhất mà đủ; Neon ≈ 2× Helium; tên đúng theo `ag model`):
    | Phần | Model (`--model`) |
    | --- | --- |
-   | Dễ: giải thích, tóm tắt, docs, đổi tên, sửa 1 file rõ chỗ | `gemini 4 hydrogen medium` |
-   | Bình thường: feature/fix rõ nguyên nhân 1–3 file, viết test, UI nhỏ, research đọc nhiều file | `gemini 4 hydrogen high` |
-   | Khó: nhiều file, debug chéo file, refactor interface, implement + test dài | `gemini 4 neon medium`; `orchestrator high` chỉ khi cần tự chia việc, không bao giờ để mặc định Extra High |
-   | Rất khó: phần đã hỏng một lần ở Neon Medium (hay gặp: kiến trúc, migration, concurrency, performance, bảo mật; các việc này bắt đầu từ `gemini 4 neon medium`) | `gemini 4 neon high --after-fail <chat đã hỏng>` |
+   | Dễ: giải thích, tóm tắt, docs, đổi tên, sửa 1 file rõ chỗ | `helium medium` |
+   | Bình thường: feature/fix rõ nguyên nhân 1–3 file, viết test, UI nhỏ, research đọc nhiều file | `helium high` |
+   | Khó: nhiều file, debug chéo file, refactor interface, implement + test dài | `gemini neon medium`; `orchestrator` chỉ khi cần tự chia việc (menu không có effort, mức đặt trong app: kiểm `model` ở `ag status` không phải Extra High) |
+   | Rất khó: phần đã hỏng một lần ở Neon Medium (hay gặp: kiến trúc, migration, concurrency, performance, bảo mật; các việc này bắt đầu từ `gemini neon medium`) | `gemini neon high --after-fail <chat đã hỏng>` |
    Gemini `THẤP`: dùng quota riêng của Claude/GPT trong Antigravity: `claude sonnet 5.5 high` cho phần nhỏ; không dùng Opus (hết quota rất nhanh). Phần khó, hoặc cả hai family thấp: báo người dùng (chờ reset, hoặc Claude tự làm phần nhỏ). Phần tier 1–2 thất bại hoặc kẹt → thử lại một lần ở tier trên, chat mới.
 5. **Song song hay nối tiếp.** Đề xuất song song chỉ khi đủ cả 2: ≥2 phần độc lập, không chung file sửa; mỗi phần ước ≥ ~10 phút. Build và máy thật tự xếp hàng qua `devlock`: cộng thời gian chờ đó vào ước lượng. Giá mỗi worker thêm: ~17–23k token turn đầu (quota Antigravity, không cache); phía Claude tính theo số lượt gọi, không theo độ dài report: mỗi lượt đọc lại cả context (đo 2026-12-17: ~23k token quy đổi ở context 230k, ~5 lượt mỗi lần worker báo). Thời gian: song song ≈ phần lớn nhất + ~3 phút; nối tiếp ≈ tổng.
    Cách chạy (tối đa 3 phần cùng lúc, mỗi phần một pane `AG_PANE` trong cùng một cửa sổ để người dùng theo dõi; `ag panes --new` tự chia thành 2 cột / lưới 2x2, tối đa 4 pane kể cả review; hết chỗ thì `ag_turn.py` tự xếp hàng lượt review):
@@ -54,6 +54,7 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
 | Worker / việc | Reference |
 | --- | --- |
 | Codex | `references/codex.md`: môi trường, sandbox, `.codex/rules`, `--trust`, chạy/resume, cache |
+| Codex desktop (`cdx`): thread trong app, người dùng xem được | `references/codex-desktop.md`: cơ chế queue, lệnh, giới hạn duyệt lệnh |
 | Antigravity desktop (`ag`), mặc định | `references/antigravity.md`: cảnh báo ToS, luồng `ag`, footer prompt, model, usage, bẫy |
 | gemini, opencode, agy | `references/other-clis.md` |
 | Nhiều worker song song | `references/wave.md`: `t-wave.sh`, worktree, board, gộp (Antigravity và Codex) |
@@ -115,6 +116,8 @@ Lưu ở `.ai/specs/<slug>.md`, bằng ngôn ngữ người dùng, theo `referen
 AG_PANE=<pane> python3 $d/ag_turn.py new "<model bước 4>" .ai/specs/<slug>.md --review .ai/specs/<slug>-review.md
 ```
 Nó gửi spec, chờ, cho chat thứ hai review, trả P0/P1 cho author sửa, rồi in report cuối. `RESULT: coordinator must act` là cần Claude: câu hỏi, blocked, xin duyệt, hết giờ. Tiếp tục: `reply <file>` hoặc `wait` (`references/antigravity.md`). Phần dưới là Codex.
+
+**Codex desktop:** theo `references/codex-desktop.md` (`cdx new --model … --effort … --name <slug> "<spec>" --no-wait`, chờ bằng `cdx wait <id>` chạy nền, trả lời bằng `cdx send`).
 
 **Codex**, chạy bằng Bash `run_in_background` (Claude được báo khi tiến trình thoát):
 ```bash
