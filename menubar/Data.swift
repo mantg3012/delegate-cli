@@ -5,9 +5,7 @@ import SwiftUI
 import UserNotifications
 
 let languages = ["vi": "Tiếng Việt", "en": "English"]
-var language: String {
-  UserDefaults.standard.string(forKey: "language") ?? (Locale.preferredLanguages.first?.hasPrefix("vi") == true ? "vi" : "en")
-}
+var language: String { UserDefaults.standard.string(forKey: "language") ?? "en" }
 func t(_ vi: String, _ en: String) -> String { language == "vi" ? vi : en }
 
 struct Lane: Decodable {
@@ -151,7 +149,7 @@ func arrange(_ projects: [Project], pinned: Set<String>, now: Date = .now) -> (m
 
 func idleText(_ since: Date, now: Date = .now) -> String {
   let m = max(0, Int(now.timeIntervalSince(since) / 60))
-  return m >= 1440 ? t("nghỉ \(m / 1440) ngày", "idle \(m / 1440)d") : m >= 60 ? t("nghỉ \(m / 60) giờ", "idle \(m / 60)h") : t("nghỉ \(m) phút", "idle \(m)m")
+  return m >= 1440 ? "\(m / 1440)d" : m >= 60 ? "\(m / 60)h" : "\(m)m"
 }
 
 // When an Antigravity chat last wrote to its database. New writes sit in the -wal file until a checkpoint.

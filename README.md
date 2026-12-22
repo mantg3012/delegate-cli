@@ -123,7 +123,7 @@ menubar/build.sh && open "menubar/build/Delegate Bar.app"
 - **Projects:** the Claude Code sessions of a repository, then the Antigravity, Codex and Claude sub-agents working in it (worktrees count as their main checkout). Click an agent to open its chat, a project to fold it. Point at a project, or right-click it, to pin it or to hide it until an agent works there again.
 - **Which projects show:** the pinned ones, then the most recent, 3 in all (more when more are pinned). The rest, and every unpinned project idle for an hour, sit under "Show more".
 - **Quota:** one line per subscription with its tightest limit; click it for every limit. Read when the panel opens, at most every 5 minutes.
-- **Settings** (gear): language (Vietnamese or English), notifications, how long out of desk lasts, the auto-approved commands and the approval log.
+- **Settings** (gear): language (English by default, or Vietnamese), notifications, how long out of desk lasts, the auto-approved commands and the approval log.
 
 ### Out of desk
 Answers "once" to Antigravity commands that match your list, so workers keep going while you are away. Everything else keeps waiting and sends a notification.
@@ -166,5 +166,6 @@ zsh $d/t-run.sh <slug> 1                     # worker runs .ai/specs/<slug>.md, 
 zsh $d/t-resume.sh <slug> 2 <answer-file>    # answer its questions; refuses when the session is cold (cache gone)
 MODE=review zsh $d/t-run.sh <slug>-review 1  # read-only reviewer
 zsh $d/t-wave.sh new|run|resume|collect|rm <wave> <name>   # parallel workers, one git worktree each
+zsh $d/clean.sh <slug>...                    # job finished: delete its spec, prompts, answers, logs, reports
 ```
-Self-tests: `python3 $d/ag_env.py --selftest`, `python3 $d/report.py --selftest`, `python3 $d/plan.py --selftest`, `python3 $d/codex_env.py --selftest`, `zsh $d/t-wave.sh --selftest`, `ag usage --selftest`.
+Self-tests: `python3 $d/ag_env.py --selftest`, `python3 $d/report.py --selftest`, `python3 $d/plan.py --selftest`, `python3 $d/codex_env.py --selftest`, `zsh $d/t-wave.sh --selftest`, `zsh $d/clean.sh --selftest`, `ag usage --selftest`.

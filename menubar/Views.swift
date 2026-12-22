@@ -21,8 +21,8 @@ func limitName(_ name: String) -> String {
   name.replacingOccurrences(of: "Weekly limit", with: t("Tuần", "Weekly")).replacingOccurrences(of: "5h limit", with: t("5 giờ", "5 hours"))
 }
 
-// A soft plate under the pointer, darker while pressed. Projects and their agents show only the press: they fill the
-// panel, and a plate following the pointer over them is noise.
+// A soft plate under the pointer, darker while pressed. Projects, agents and quota lines are quiet: they fill the panel,
+// so a plate that comes and goes on them reads as flicker.
 struct HoverStyle: ButtonStyle {
   var icon = false, quiet = false
   func makeBody(configuration: Configuration) -> some View { Plate(configuration: configuration, icon: icon, quiet: quiet) }
@@ -34,7 +34,7 @@ struct HoverStyle: ButtonStyle {
       configuration.label
         .frame(width: icon ? 24 : nil, height: icon ? 24 : nil)
         .padding(.vertical, icon ? 0 : 4).padding(.horizontal, icon ? 0 : 6)
-        .background(Color.primary.opacity(!enabled ? 0 : configuration.isPressed ? 0.2 : hover && !quiet ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color.primary.opacity(!enabled || quiet ? 0 : configuration.isPressed ? 0.2 : hover ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle()).onHover { hover = $0 }
     }
   }
@@ -53,6 +53,8 @@ struct Chevron: View {
 }
 
 extension View {
+  // Status icons share the axis of the 24 pt icon buttons, which reach 6 pt further right than a row's content.
+  func statusColumn() -> some View { frame(width: 24).padding(.trailing, -6) }
   func card() -> some View { padding(4).background(.quinary, in: RoundedRectangle(cornerRadius: 10)) }
 }
 
@@ -85,7 +87,7 @@ struct QuotaSection: View {
       if let low = limits.min(by: { $0.left < $1.left }) {
         Button { open.toggle() } label: {
           LimitLine(limit: low) { HStack(spacing: 6) { Chevron(open: open); ModelIcon(name: name); Text(name) } }
-        }.buttonStyle(HoverStyle()).accessibilityValue(open ? t("Đang mở", "Open") : t("Đang đóng", "Closed"))
+        }.buttonStyle(HoverStyle(quiet: true)).accessibilityValue(open ? t("Đang mở", "Open") : t("Đang đóng", "Closed"))
       }
       if open {
         ForEach(groups, id: \.self) { group in
@@ -99,13 +101,13 @@ struct QuotaSection: View {
 
 struct AgentRow: View {
   let agent: Agent, open: () -> Void
-  private var status: (String, Color) {
+  private var status: (text: String, color: Color, symbol: String) {
     switch agent.state {
-    case "waiting-input": (t("Chờ duyệt", "Needs approval"), .orange)
-    case "running": (t("Đang chạy", "Running"), .green)
-    case "idle-bg": (t("Chạy nền", "In background"), .green)
-    case "queued": (t("Xếp hàng", "Queued"), .blue)
-    default: (t("Rảnh", "Idle"), .secondary)
+    case "waiting-input": (t("Chờ duyệt", "Needs approval"), .orange, "hand.raised.fill")
+    case "running": (t("Đang chạy", "Running"), .green, "play.circle.fill")
+    case "idle-bg": (t("Chạy nền", "In background"), .teal, "gearshape.2.fill")
+    case "queued": (t("Xếp hàng", "Queued"), .blue, "hourglass")
+    default: (t("Rảnh", "Idle"), .secondary, "moon.zzz.fill")
     }
   }
   var body: some View {
@@ -118,8 +120,11 @@ struct AgentRow: View {
           HStack(spacing: 5) {
             Text(agent.title).lineLimit(1).foregroundStyle(agent.working ? .primary : .secondary)
             Spacer(minLength: 8)
-            // idle is the quiet default: no label, so what runs stands out
-            if agent.working { Circle().fill(status.1).frame(width: 6, height: 6); Text(status.0).font(.caption).foregroundStyle(status.1) }
+            // idle is the quiet default: only its icon, so what runs stands out
+            Group {
+              if agent.working { Text(status.text) }
+              Image(systemName: status.symbol).statusColumn()
+            }.font(.caption).foregroundStyle(status.color)
           }
           if !agent.coordinator { Text("\(agent.tool) · \(agent.model)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
           if let d = agent.detail, !d.isEmpty { Text(d).font(.caption.monospaced()).foregroundStyle(agent.waiting ? .primary : .secondary).lineLimit(agent.waiting ? 2 : 1) }
@@ -127,8 +132,8 @@ struct AgentRow: View {
       }.fixedSize(horizontal: false, vertical: true)
     }
     .buttonStyle(HoverStyle(quiet: true))
-    .help(agent.title + "\n" + (agent.detail.map { $0 + "\n" } ?? "") + t("Bấm để mở chat", "Click to open the chat"))
-    .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityValue(status.0)
+    .help(agent.title + "\n" + (agent.detail.map { $0 + "\n" } ?? "") + status.text + " · " + t("Bấm để mở chat", "Click to open the chat"))
+    .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityValue(status.text)
   }
 }
 
@@ -142,11 +147,15 @@ struct ProjectSection: View {
     self.project = project; self.model = model; self.close = close
     _expanded = AppStorage(wrappedValue: true, "open project " + project.id)
   }
-  private var summary: (String, Color) {
-    if project.agents.contains(where: \.waiting) { return (t("Chờ duyệt", "Needs approval"), .orange) }
-    if project.working > 0 { return (t("\(project.working) đang chạy", "\(project.working) running"), .green) }
-    if project.agents.isEmpty { return (t("chưa có agent", "no agents"), .secondary) }
-    return (project.lastActive.map { idleText($0) } ?? t("Rảnh", "Idle"), .secondary)
+  // how many wait, how many run; at rest, for how long
+  private var summary: [(text: String, color: Color, symbol: String, label: String)] {
+    let waiting = project.agents.filter(\.waiting).count, running = project.working - waiting
+    if project.working == 0 {
+      let rest = project.lastActive.map { idleText($0) } ?? ""
+      return [(rest, .secondary, "moon.zzz.fill", project.agents.isEmpty ? t("Chưa có agent", "No agents") : t("Nghỉ", "Idle") + " " + rest)]
+    }
+    return [("\(waiting)", .orange, "hand.raised.fill", t("\(waiting) chờ duyệt", "\(waiting) waiting for approval")),
+            ("\(running)", .green, "play.circle.fill", t("\(running) đang chạy", "\(running) running"))].filter { $0.0 != "0" }
   }
   private var pinned: Bool { model.pinned.contains(project.id) }
   private var pinTitle: String { pinned ? t("Bỏ ghim", "Unpin") : t("Ghim lên đầu", "Pin to top") }
@@ -160,14 +169,26 @@ struct ProjectSection: View {
             Text(project.name).fontWeight(.semibold).lineLimit(1)
             if pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel(t("Đã ghim", "Pinned")) }
             Spacer()
-            Text(summary.0).font(.caption).foregroundStyle(summary.1)
+            HStack(spacing: 10) {
+              ForEach(summary, id: \.symbol) { s in
+                // only the last icon sits in the status column; one before it stays close to its own number
+                HStack(spacing: 5) {
+                  Text(s.text).monospacedDigit()
+                  if s.symbol == summary.last?.symbol { Image(systemName: s.symbol).statusColumn() } else { Image(systemName: s.symbol) }
+                }.font(.caption).foregroundStyle(s.color).accessibilityElement(children: .ignore).accessibilityLabel(s.label)
+              }
+            }.opacity(hover ? 0 : 1)
           }
-        }.buttonStyle(HoverStyle(quiet: true)).help(project.id).accessibilityValue(expanded ? t("Đang mở", "Open") : t("Đang đóng", "Closed"))
-        if hover {
+        }.buttonStyle(HoverStyle(quiet: true)).help(([project.id] + summary.map(\.label)).joined(separator: "\n")).accessibilityValue(expanded ? t("Đang mở", "Open") : t("Đang đóng", "Closed"))
+      }
+      .frame(height: 26)
+      // over the status text, not beside it: nothing moves when the pointer comes or goes
+      .overlay(alignment: .trailing) {
+        HStack(spacing: 0) {
           IconButton(title: pinTitle, symbol: pinned ? "pin.slash" : "pin") { model.pin(project) }
           if project.working == 0 { IconButton(title: hideTitle, symbol: "xmark") { model.hide(project) } }
-        }
-      }.frame(height: 26)
+        }.opacity(hover ? 1 : 0).allowsHitTesting(hover)
+      }
       if expanded { ForEach(project.agents) { a in AgentRow(agent: a) { model.open(a); close() } } }
     }
     .card().onHover { hover = $0 }
@@ -234,7 +255,10 @@ struct Panel: View {
       header
       if settings { Settings(model: model).card() }
       away
-      ScrollView { projects.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 } }.frame(height: min(listHeight, 400))
+      VStack(spacing: 4) {
+        ScrollView { projects.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 } }.frame(height: min(listHeight, 400))
+        moreButton
+      }
       quota
       ForEach(model.errors.sorted(by: <), id: \.key) { Text("\($0.key): \($0.value)").font(.caption).foregroundStyle(.red).lineLimit(3) }
     }
@@ -245,45 +269,52 @@ struct Panel: View {
 
   private var header: some View {
     HStack(spacing: 2) {
-      Text(model.working == 0 ? t("Không có agent đang chạy", "No agents running") : t("\(model.working) agent đang chạy", "\(model.working) agents running")).font(.headline)
+      Text(model.working == 0 ? t("Không có agent đang chạy", "No agents running") : t("\(model.working) agent đang chạy", model.working == 1 ? "1 agent running" : "\(model.working) agents running")).font(.headline)
       Spacer()
       IconButton(title: t("Cài đặt", "Settings"), symbol: settings ? "gearshape.fill" : "gearshape") { settings.toggle() }
       IconButton(title: t("Thoát Delegate Bar", "Quit Delegate Bar"), symbol: "power") { NSApplication.shared.terminate(nil) }
-    }.padding(.leading, 6)
+    }.padding(.leading, 10).padding(.trailing, 4)
   }
 
   private var away: some View {
-    Toggle(isOn: Binding(get: { model.awayUntil != nil }, set: { model.setAway($0) })) {
+    HStack(spacing: 8) {
+      Image(systemName: "figure.walk").frame(width: 18).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 1) {
-        Label("Out of desk", systemImage: "figure.walk")
+        Text("Out of desk")
         if let until = model.awayUntil {
           Text(t("Tự duyệt lệnh trong danh sách tới", "Approving listed commands until") + " " + until.formatted(date: .omitted, time: .shortened) + t(" · chỉ Antigravity", " · Antigravity only"))
             .font(.caption).foregroundStyle(.orange)
         }
-      }.frame(maxWidth: .infinity, alignment: .leading)
-    }.toggleStyle(.switch).controlSize(.small).padding(6).card()
+      }
+      Spacer(minLength: 8)
+      Toggle("Out of desk", isOn: Binding(get: { model.awayUntil != nil }, set: { model.setAway($0) })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+    }.padding(.horizontal, 6).frame(minHeight: 30).card()
   }
 
   private var projects: some View {
-    let (main, more) = model.projects, running = more.filter { $0.working > 0 }.count
+    let (main, more) = model.projects
     return VStack(alignment: .leading, spacing: 6) {
-      if main.isEmpty { Text(t("Không có project nào hoạt động trong 1 giờ qua.", "No project was active in the last hour.")).font(.callout).foregroundStyle(.secondary).padding(.leading, 6) }
+      if main.isEmpty { Text(t("Không có project nào hoạt động trong 1 giờ qua.", "No project was active in the last hour.")).font(.callout).foregroundStyle(.secondary).padding(.leading, 10) }
       ForEach(main) { ProjectSection(project: $0, model: model, close: close) }
-      if !more.isEmpty || !model.hidden.isEmpty {
-        Button { showMore.toggle() } label: {
-          HStack(spacing: 6) {
-            Chevron(open: showMore)
-            Text(showMore ? t("Thu gọn", "Show less") : t("Xem thêm \(more.count + model.hidden.count) project", "Show \(more.count + model.hidden.count) more projects") + (running > 0 ? t(" (\(running) đang chạy)", " (\(running) running)") : ""))
-            Spacer()
-          }.font(.callout).foregroundStyle(.secondary)
-        }.buttonStyle(HoverStyle())
-      }
       if showMore {
         ForEach(more) { ProjectSection(project: $0, model: model, close: close) }
         if !model.hidden.isEmpty {
-          Button(t("Hiện lại \(model.hidden.count) project đã ẩn", "Restore \(model.hidden.count) hidden projects")) { model.hidden = [] }.buttonStyle(HoverStyle()).font(.callout).foregroundStyle(.secondary)
+          Button(t("Hiện lại \(model.hidden.count) project đã ẩn", "Restore \(model.hidden.count) hidden projects")) { model.hidden = [] }.buttonStyle(HoverStyle()).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 4)
         }
       }
+    }
+  }
+
+  @ViewBuilder private var moreButton: some View {
+    let more = model.projects.more, running = more.filter { $0.working > 0 }.count, count = more.count + model.hidden.count
+    if count > 0 {
+      Button { showMore.toggle() } label: {
+        HStack(spacing: 6) {
+          Chevron(open: showMore)
+          Text(showMore ? t("Thu gọn", "Show less") : t("Xem thêm \(count) project", count == 1 ? "Show 1 more project" : "Show \(count) more projects") + (running > 0 ? t(" (\(running) đang chạy)", " (\(running) running)") : ""))
+          Spacer()
+        }.font(.callout).foregroundStyle(.secondary)
+      }.buttonStyle(HoverStyle()).padding(.horizontal, 4)
     }
   }
 
@@ -304,7 +335,7 @@ struct Panel: View {
               }
             } else if let at = model.quotaAt { Text(at, style: .time).font(.caption).foregroundStyle(.secondary) }
           }
-        }.buttonStyle(HoverStyle()).accessibilityValue(quotaOpen ? t("Đang mở", "Open") : t("Đang đóng", "Closed"))
+        }.buttonStyle(HoverStyle(quiet: true)).accessibilityValue(quotaOpen ? t("Đang mở", "Open") : t("Đang đóng", "Closed"))
         if model.loadingQuota { ProgressView().controlSize(.small).frame(width: 24, height: 24) }
         else { IconButton(title: t("Làm mới quota", "Refresh quota"), symbol: "arrow.clockwise") { Task { await model.refreshQuota(force: true) } } }
       }
