@@ -4,6 +4,7 @@
 Run it with Bash run_in_background, cwd = the checkout the worker edits, AG_PANE = the worker's pane.
 
   ag_turn.py new "<model>" <spec.md> [--after-fail <chat>] [--review <review-spec.md>]
+  ag_turn.py next <spec.md> [--compact] [--review <review-spec.md>]   next task in the same chat; --compact: shorten a long history first
   ag_turn.py reply <answer.txt> [--review <review-spec.md>]     continue the pane's chat
   ag_turn.py wait [--review <review-spec.md>]                   after an approval or a timeout
 
@@ -46,6 +47,15 @@ def ag(pane, *args):
 
 def brief(rules, spec):
     return (f"{(HERE / rules).read_text()}\nSpec file: {spec}\n{Path(spec).read_text()}"
+            f"{FOOTER}{(HERE / 'handoff.schema.json').read_text()}")
+
+
+def next_brief(spec, compact):
+    """The chat already has the rules and the schema; a compacted one may have lost them. /compact must come first."""
+    task = f"Spec file: {spec}\n{Path(spec).read_text()}"
+    if not compact:
+        return f"Next task, same rules and same JSON report format as before. {task}"
+    return (f"/compact Keep the worker rules, all decisions and open findings. Next task, same rules. {task}"
             f"{FOOTER}{(HERE / 'handoff.schema.json').read_text()}")
 
 
@@ -154,12 +164,14 @@ def review_loop(author, chat, reviewer, report, spec):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    new, reply, again = sub.add_parser("new"), sub.add_parser("reply"), sub.add_parser("wait")
+    new, nxt, reply, again = (sub.add_parser(c) for c in ("new", "next", "reply", "wait"))
     new.add_argument("model")
     new.add_argument("file")
     new.add_argument("--after-fail")
+    nxt.add_argument("file")
+    nxt.add_argument("--compact", action="store_true")
     reply.add_argument("file")
-    for s in (new, reply, again):
+    for s in (new, nxt, reply, again):
         s.add_argument("--review")
     a = p.parse_args()
     pane = os.environ.get("AG_PANE") or p.error("set AG_PANE to the worker's pane (ag panes --new)")
@@ -170,6 +182,8 @@ def main():
         if a.cmd == "new":
             extra = ["--after-fail", a.after_fail] if a.after_fail else []
             ag(pane, "ask", "--new", "--no-wait", "--model", a.model, *extra, brief("worker-rules.md", a.file))
+        elif a.cmd == "next":
+            ag(pane, "ask", "--no-wait", next_brief(a.file, a.compact))
         elif a.cmd == "reply":
             ag(pane, "ask", "--no-wait", Path(a.file).read_text())
         chat = chat_id(pane)
@@ -196,6 +210,8 @@ def selftest():
     rendered = 'Waiting for job {1}.\n\nWorked for 2m\n\njson\n{ "status": "done", "artifacts": ["a/artif\nacts"] }\n\n[1 file changed +3 -0]'
     assert parse_report(rendered)["artifacts"] == ["a/artif\nacts"] and parse_report("plain {text}") is None
     assert blockers(bad) == bad["findings"][:1]
+    plain, short = next_brief(__file__, False), next_brief(__file__, True)
+    assert not plain.startswith("/") and FOOTER not in plain and short.startswith("/compact ") and FOOTER in short
     sent, closed, last, state, shown = [], [], {}, {"now": "idle"}, {}
 
     def ag(pane, cmd, *args):

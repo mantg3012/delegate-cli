@@ -10,10 +10,15 @@ FAQ Antigravity (https://antigravity.google/docs/faq/, đọc 2026-11-26) ghi d�
 ## Luồng
 1. `python3 $d/ag_env.py <repo>` đã chạy ở bước lập kế hoạch (app, quota, máy thật, cấu hình). Ngay trước khi gửi: `ag status` của đúng pane, `state` phải là `idle`. Chạy song song với session khác: mỗi session một pane (`ag panes --new`, `AG_PANE`, xem skill `antigravity-desktop`).
 2. Chạy `ag` với cwd là repo của task (`ag ask --new` tự chọn project chứa cwd).
-3. Giao việc bằng `ag_turn.py new` (SKILL.md mục 4). Script tự ghép `worker-rules.md`, spec, schema report và footer giới hạn phạm vi; footer này quan trọng: không có nó agent hay dò môi trường (một repo khác đo được 1,6M → 36k token cho cùng việc).
+3. Chọn chat trước (mục "New chat or continue" của skill `antigravity-desktop`, mặc định nói tiếp), rồi giao bằng `ag_turn.py` (SKILL.md mục 4):
+   - **Nói tiếp** (phase/phần sau cùng tính năng): mở đúng chat như bước 6, `ag_turn.py next <spec.md>`. Chỉ gửi spec mới, vì luật và schema đã có trong chat.
+   - **Chat dài** (`ag usage <id>`: `ctx` > ~200k, việc tiếp không nhỏ, agent đang `idle` và đã đọc report): `ag_turn.py next <spec.md> --compact` nén rồi làm luôn trong một lượt, gửi lại footer và schema phòng khi bản tóm tắt làm mất.
+   - **Chat mới**: `ag_turn.py new "<model>" <spec.md>`.
+   Script tự ghép `worker-rules.md`, spec, schema report và footer giới hạn phạm vi; footer này quan trọng: không có nó agent hay dò môi trường (một repo khác đo được 1,6M → 36k token cho cùng việc).
 4. Script chờ bằng `ag wait`, tự duyệt một lần các lệnh `devlock` trong `references/approve-ios.txt`, rồi in report JSON, đọc thẳng. `RESULT: coordinator must act` kèm `STOPPED:` nói lý do: `(timed out)` là chưa xong, chạy lại với `wait`; `idle without a JSON report` thì xem mục "Bẫy" trước khi nhắc. Chat review bị dừng giữa chừng thì pane của nó đã đóng; `wait --review` mở lượt review mới. Script lỗi: gửi tay bằng `ag ask --new --no-wait`, `ag wait`, `ag last -n 1` (skill `antigravity-desktop`).
 5. `waiting-input` (agent xin chạy lệnh khác): output đã kèm lệnh; duyệt bằng `ag answer <n>` theo luật của skill `antigravity-desktop`, rồi `ag_turn.py wait` với cùng `--review`. MCP tool của Antigravity mặc định cũng hỏi duyệt.
-6. Trả lời `needs_answer` / resume: trước hết `ag usage <id>`: `age` > ~15 phút và `ctx` lớn thì cache đã nguội, cân nhắc new chat với tóm tắt ngắn (luật "New chat or continue" của skill). Continue: chạy song song thì pane của worker vẫn giữ chat, gửi thẳng bằng `AG_PANE=<pane>`; không split mà cửa sổ đang mở hội thoại khác thì `ag open <id>` trước, rồi `ag_turn.py reply .ai/specs/<slug>.answer<n>.txt` với cùng `--review`.
+6. Trả lời `needs_answer` / resume: luôn vào chính chat đó, không `/compact` trước khi trả lời. Continue: chạy song song thì pane của worker vẫn giữ chat, gửi thẳng bằng `AG_PANE=<pane>`; không split mà cửa sổ đang mở hội thoại khác thì `ag open <id>` trước, rồi `ag_turn.py reply .ai/specs/<slug>.answer<n>.txt` với cùng `--review`.
+7. Xong hẳn: dọn file của `<slug>` theo mục 8 SKILL.md.
 
 ## Bẫy (đo được 2026-11-30, Orchestrator Gemini Neon High)
 - **Build nền rồi dừng lượt.** Gemini hay chạy build/test dạng background task rồi kết thúc lượt; agent tự thức dậy khi task thoát. `ag status` báo `idle-bg` + `bg` (dòng trạng thái của chính hội thoại: "1 task running", "Waiting for subagent"; `tasks` là lệnh của cả app, chỉ để tham khảo), `ag wait` chờ qua `idle-bg` và thêm 90 giây sau khi task cuối thoát, nên không cần tự `pgrep`/nhắc. Spec chỉ ghi lệnh `devlock`, cách chờ theo `ios-test`.

@@ -35,7 +35,7 @@ func selftest() throws {
   precondition(ids([]) == [["/b", "/2m", "/5m"], ["/50m", "/61m", "/a"]], "\(ids([]))")
   precondition(ids(["/61m", "/gone"]) == [["/61m", "/gone", "/b"], ["/2m", "/5m", "/50m", "/a"]], "\(ids(["/61m", "/gone"]))")
   precondition([nil, "idle", "busy", "waiting"].map(claudeState) == ["idle", "idle", "running", "waiting-input"])
-  precondition(idleText(now.addingTimeInterval(-3 * 86400 - 60), now: now) == t("nghỉ 3 ngày", "idle 3d"))
+  precondition(idleText(now.addingTimeInterval(-3 * 86400 - 60), now: now) == "3d")
   print("ok")
 }
 

@@ -40,9 +40,11 @@ Gộp bằng `collect lane <name>`. Không `rm`. `new` chỉ dùng khi chưa có
    zsh $d/t-wave.sh rm <wave> <name>
    ```
    `rm` từ chối nếu chưa collect hoặc worktree đổi sau lần collect cuối. Không xoá DerivedData; hỏi người dùng.
+10. Dọn spec/log/report (điều kiện ở SKILL.md mục 8), chạy ở repo chính: `zsh $d/clean.sh <wave>-<name>...`; cả đợt xong thì thêm `<wave>` để xoá board. Dọn trước `collect` cuối thì `collect` chép file về lại.
+    Worktree cố định (`lane`) không `rm`, nên dọn cả bản trong đó: `(cd ../<repo>-<name> && zsh $d/clean.sh lane-<name>)`.
 
 ## Antigravity (mặc định)
-Bước 1–4, 8–9 như trên (`new`, `collect`, `rm` không phụ thuộc worker). Thay bước 5–6 (`run`, `resume` chỉ dành cho Codex):
+Bước 1–4, 8–10 như trên (`new`, `collect`, `rm` không phụ thuộc worker). Thay bước 5–6 (`run`, `resume` chỉ dành cho Codex):
 1. Mỗi worker một pane trong cùng một cửa sổ: `ag panes --new` → ghi id đúng như in ra (`6439F9C3/pane-5`, đã gồm cửa sổ nên không cần `AG_WINDOW`).
 2. Gửi và chờ, mỗi worker một Bash `run_in_background` (cùng một lượt), cwd là worktree để `ag` chọn/tạo project của worktree; chép spec và spec review vào `.ai/specs/` của worktree trước:
    ```bash

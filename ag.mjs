@@ -533,6 +533,7 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
                                  idle-bg = turn ended but this chat still has a background command or subagent going
                                  (bg = its status line, e.g. "1 task running"); tasks = agent commands of the whole app
   ag ask "<prompt>" [--new [--model "<name> <effort>"|keep]] [--no-wait] [--queue] [--timeout 600] [--max-chars 4000] [--project <name|path|keep>]
+                                 a leading "/command" (e.g. "/compact <next task>") is picked from the app's command menu
                                  send a prompt; by default waits and prints the agent's reply.
                                  --new picks the Antigravity project that contains the current directory
                                  (or --project) and sets --model (default: helium high; keep = leave as is);
@@ -845,7 +846,28 @@ try {
       }
       const prevAgents = await c.run(S => S.all(S.agent).length);
       await c.run(S => { const i = S.one(S.input); if (!i) throw new Error('input not found'); i.focus(); document.execCommand('selectAll'); });
-      await c.send('Input.insertText', { text });
+      // a leading "/command" only works when picked from the app's menu; typed as plain text the agent just reads it
+      const slash = text.match(/^\/([\w-]+)(?=\s|$)/)?.[1];
+      let rest = text;
+      if (slash) {
+        await c.send('Input.insertText', { text: '/' + slash });
+        let picked = false;
+        for (let i = 0; i < 12 && !picked; i++) {
+          await sleep(250);
+          picked = await c.run((S, n) => document.querySelector('[role=option][aria-selected=true]')?.innerText.split('\n')[0].trim() === n, slash);
+        }
+        if (picked) {
+          await key(c, 'Enter'); await sleep(200); rest = '';
+          // after the command chip, insertText keeps only the first line; a paste keeps them all
+          await c.run((S, v) => { const d = new DataTransfer(); d.setData('text/plain', v); S.one(S.input).dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, text.slice(slash.length + 1));
+        }
+        else {
+          if (slash === 'compact') die('no /compact in the app\'s command menu; nothing sent');
+          console.error(`ag: no /${slash} in the app's command menu, sent as plain text`);
+          await c.run(S => { S.one(S.input).focus(); document.execCommand('selectAll'); });
+        }
+      }
+      if (rest) await c.send('Input.insertText', { text: rest });
       await sleep(300);
       // the home page (new chat) has no send button; Enter submits there
       const clicked = await c.run(S => { const b = S.one(S.send); b?.click(); return !!b; });
