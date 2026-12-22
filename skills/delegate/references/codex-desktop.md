@@ -20,4 +20,5 @@ Mặc định model/effort: `CODEX_MODEL` / `CODEX_EFFORT`, không có thì `gpt
 - **Duyệt lệnh:** thread trong app dùng `approval_policy` của app (`on-request`). Lệnh xin duyệt thì turn đứng ở `running`; DB không lưu trạng thái chờ duyệt, `cdx` không thấy và không duyệt được. `cdx wait` hết giờ → báo người dùng duyệt trong app.
 - Không có output schema: spec phải yêu cầu report ngắn (mẫu trong `spec-template.md`), Claude đọc bằng `cdx wait`/`cdx last`.
 - `~/.codex/ipc/ipc.sock` từ chối kết nối, nên không đánh thức được thread mà không mở nó.
+- Xong hẳn: dọn file của `<slug>` theo mục 8 SKILL.md.
 - Song song: mỗi phần một thread; `cdx wait` từng thread một lệnh nền.

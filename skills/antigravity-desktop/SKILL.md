@@ -62,12 +62,24 @@ A window splits into panes, each with its own agent, so the user can watch every
 - `ag wait --approve <file>` picks option 1 for commands that match a line (regex, whole command) of the file and stops at any other; shell operators never match. Put in it only commands the task assigned, never one that runs another command (`devlock run`, `zsh`).
 
 ## New chat or continue
-Decide before every `ask`. A new chat costs ~17k tokens to start plus re-reading files; continuing reuses Gemini's prompt cache (~15 min, per model, not guaranteed), but unrelated history makes every later turn dearer.
+Decide before every `ask`. **Default: continue.** A new chat pays ~17k tokens to start and then re-reads the code (often 100k+); a cold cache (> ~15 min, per model) only re-bills the history the chat already has.
 
-Continue (`ag open <id>`, then `ag ask` without `--new`) when ALL hold: same topic (follow-up, fix, same files or feature); a chat you used this session or the user named (never write into another of the user's chats on your own); age `open` or ≤ ~15m; fewer than ~15 turns sent.
-Otherwise start a new chat. If it is long, put a short state summary (files touched, done, left) at the top of the prompt. If same-topic context is too costly to restate, continue anyway. Unsure → continue only if your last chat is ≤ ~15m old.
-`ag usage <id>` shows a chat's `age` and `ctx`: cold (> ~15m) and large → a new chat with a summary is cheaper.
-Tell the user in one line: continued `<title>` or new chat, and why.
+Same topic = same feature or files: fixes, answers, review findings, and **the next phase or plan of the same feature**. Only use a chat you used this session or the user named (never write into another of the user's chats on your own).
+
+Start a new chat only for one of these reasons:
+1. Different topic, or no usable chat yet.
+2. Parallel part (own pane), or an independent review.
+3. The part needs another model (tier up after a failure, or a harder part), or the user asked for a new chat or model.
+4. The chat is broken, or must pick up new MCP/skill config.
+
+Age, number of turns or a long history is not a reason. Unsure → continue.
+
+**Long chat → compact, not a new chat.** Same topic, `ag usage <id>` shows `ctx` > ~200k, and the next work is more than a small fix or an answer: `ag ask --no-wait "/compact Keep <decisions, rules, report format>. Next task: <task>"` summarizes the history, then does the task in the same turn. Bare `/compact` summarizes and stops.
+- Only when the agent is idle and you have read its last reply; never in the middle of a question or a running task.
+- The next turn re-reads the summary without cache, so do not compact a small chat. Measured 2026-12-21: `ctx` 61k → 29k, of which ~20k is fixed overhead; decisions and report format survived.
+- `/compact` must be the first word. `ag` picks it from the app's menu and stops if it is not there. After bare `/compact`, `ag usage` shows the new `ctx` only after the next turn.
+Continue: `ag open <id>` if it is not the open one, then `ag ask` without `--new`.
+Tell the user in one line: continued `<title>`, or new chat and which reason above.
 
 ## Choosing a model
 User named one → use it. Continuing → keep the chat's model (a change breaks the cache); never change an open chat's model unasked. New chat → lowest tier that fits (Neon ≈ 2x Helium):
@@ -76,7 +88,7 @@ User named one → use it. Continuing → keep the chat's model (a change breaks
 3. Hard (many files, cross-file debugging, interface refactor, long implement-and-test) → `--model "orchestrator"` (planner Neon reads and plans, Helium edits and tests; Google: near-Carbon results, 24% less quota). One agent, not parallel; planner/executor are set in the app (Settings > Models). Not offered (`ag model` lists names) → `gemini neon medium`
 4. Very hard, and a cheaper model already failed at it → `--model "gemini neon high" --after-fail <that chat's id>`; `ag` refuses Neon High without it
 
-- Use `ag ask --new --model "<name> <effort>" "…"`; a new chat never inherits the app's last model. Model unavailable → `ag model` to list, fall back to the default, tell the user.
+- New chat: `ag ask --new --model "<name> <effort>" "…"`; it never inherits the app's last model. Model unavailable → `ag model` to list, fall back to the default, tell the user.
 - Say which tier and why in one line. A tier-1/2 task that fails or gets stuck → retry once a tier up in a new chat.
 
 ## Saving tokens

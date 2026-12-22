@@ -44,7 +44,7 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
    - Sửa + build/test: mỗi phần một worktree `t-wave.sh` + một pane (`references/wave.md`, mục Antigravity).
 6. **Trình kế hoạch:** có ≥2 phần, hoặc ước > ~10 phút → AskUserQuestion, header `Chia việc`. Câu hỏi kèm bảng gọn: phần → model → song song/nối tiếp → ước phút; quota Gemini & Claude/GPT (5 giờ, tuần); Claude 5 giờ/context. Option: `Theo kế hoạch (Recommended)`; `1 chat duy nhất` (chậm nhất, rẻ nhất, cache ấm); có song song thì thêm `Nối tiếp từng phần`. Một phần, ước ≤ ~10 phút: không hỏi, báo một dòng "1 chat, <model>, ước X phút" rồi giao.
 7. **Không lãng phí:**
-   - Follow-up cùng chủ đề, chat ≤ ~15 phút, < ~15 lượt → continue chat cũ (cache ~86%), không mở chat mới; không đổi model của chat đang dùng.
+   - Mặc định nói tiếp chat cũ khi cùng tính năng hoặc cùng file, **kể cả phase/plan sau**; tuổi chat hay số lượt không phải lý do mở chat mới. Chỉ mở chat mới theo các lý do ở mục "New chat or continue" của skill `antigravity-desktop` (khác chủ đề, song song/review độc lập, đổi model, chat hỏng), và ghi lý do đó cho người dùng trong một dòng. Chat dài (`ag usage <id>`: `ctx` > ~200k) mà việc tiếp không nhỏ → `/compact` rồi làm tiếp trong chat đó (`references/antigravity.md` bước 3). Không đổi model của chat đang dùng.
    - Prompt luôn có footer giới hạn phạm vi (reference bước 3): thiếu nó agent dò cả máy (đo được 1,6M → 36k token).
    - Không poll: `ag wait` chạy nền, chờ thông báo.
    - Figma: worker giữ kết nối `moniq-mcp-go` (plugin chỉ nhận một MCP client). Khi đã giao việc Figma, Claude không gọi tool `moniq-mcp-go` cho tới khi worker xong.
@@ -102,7 +102,7 @@ Antigravity: `ag_env.py` đã chạy ở bước lập kế hoạch; giao tiếp
 Lưu ở `.ai/specs/<slug>.md`, bằng ngôn ngữ người dùng, theo `references/spec-template.md`. Luật chung của worker (allowed-files, không commit, chỉ làm trong repo, format report) nằm trong `scripts/worker-rules.md` và được ghép tự động: **không viết lại trong spec**. Spec chỉ ghi cái riêng của task, đủ cụ thể để không phải đoán. Repo có gitnexus: ghi ở mục 0 của spec để worker dùng `impact`/`context` thay vì đọc rộng.
 
 ## 4. Chạy
-**Antigravity (mặc định):** theo `references/antigravity.md` (gửi bằng `ag ask --new --no-wait --model "<model bước 4>"`, chờ bằng `ag wait` chạy nền). Song song: mỗi phần một cửa sổ, gửi hết trong cùng một lượt, mỗi `ag wait` một lệnh Bash `run_in_background` riêng. Phần dưới là Codex.
+**Antigravity (mặc định):** theo `references/antigravity.md` (chat đang có cùng tính năng: `ag ask --no-wait`; chỉ khi có lý do mở chat mới: `ag ask --new --no-wait --model "<model bước 4>"`; chờ bằng `ag wait` chạy nền). Song song: mỗi phần một cửa sổ, gửi hết trong cùng một lượt, mỗi `ag wait` một lệnh Bash `run_in_background` riêng. Phần dưới là Codex.
 
 **Codex desktop:** theo `references/codex-desktop.md` (`cdx new --model … --effort … --name <slug> "<spec>" --no-wait`, chờ bằng `cdx wait <id>` chạy nền, trả lời bằng `cdx send`).
 
@@ -132,7 +132,19 @@ Khi `status=needs_answer`, **Claude tự trả lời** (worker kèm đề xuất
 - File đổi giữa hai lần kiểm trong khi worker đã thoát: có tiến trình khác đang sửa repo. Dừng lại, hỏi người dùng.
 
 ## 7. Báo người dùng
-Ngắn: kết luận, số test, lỗi chính (nguyên dòng finding), câu đã trả lời thay người dùng và lý do, review đã chạy hay chưa, cái chưa kiểm, đường dẫn spec/report. Ghi rõ "theo report của <worker>". Không commit.
+Ngắn: kết luận, số test, lỗi chính (nguyên dòng finding), câu đã trả lời thay người dùng và lý do, review đã chạy hay chưa, cái chưa kiểm. Việc đã xong thì không dẫn đường dẫn spec/report (sẽ bị xoá ở mục 8): điều cần giữ viết thẳng vào tin báo. Ghi rõ "theo report của <worker>". Không commit.
+
+## 8. Dọn dẹp (bắt buộc, ngay trước tin báo cuối)
+Việc đã xong hẳn thì tự xoá spec, prompt, answer, log, report, notes của nó, không hỏi người dùng:
+```bash
+zsh $d/clean.sh <slug>...
+```
+- **Xong hẳn** = đạt mục 6 (`status=done`, đã đọc report), vòng review đã đóng, không còn câu hỏi hay lượt resume nào. Còn `needs_answer`, `blocked`, lỗi, đang chạy, hoặc việc còn dở phải chuyển session (`.handoff.md`) → giữ nguyên: resume cần log. Nhiều phần: dọn từng phần đã xong.
+- Chỉ dọn slug do mình giao trong đợt này; file của việc khác hoặc có sẵn từ trước không đụng.
+- Người dùng yêu cầu chính file đó (bài research, audit trong `.notes<n>.md`) → chuyển ra ngoài `.ai/specs/` trước, báo đường dẫn mới.
+- Prompt/log tạm do mình ghi ở chỗ khác (scratchpad) hoặc đặt tên khác `<slug>.*`: tự xoá đúng file đó. Không xoá `summary.json`, ảnh lỗi test, derived data.
+- Đợt song song: dọn sau `collect` và `rm` (`references/wave.md` bước 10).
+- Việc mới sau khi đã dọn: Antigravity vẫn nói tiếp chat cũ được; Codex CLI thì viết spec mới, `t-run.sh`.
 
 ## Mẹo
 - Output Bash/Read lớn hơn khoảng 4 KB bị context-mode cắt: ghi ra file trong scratchpad rồi đọc từng phần bằng `sed -n` hoặc `Read` có `offset`/`limit`.
