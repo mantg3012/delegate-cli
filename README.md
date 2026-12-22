@@ -6,6 +6,7 @@ Lets Claude Code plan and hand work to worker agents (the Antigravity desktop ap
 | --- | --- |
 | `ag.mjs` → `ag` | CLI that drives the **Antigravity desktop app's** agent: send a prompt and print the reply, approve or reject commands, switch conversations, models and projects. One file, plain Node, no `npm install`. |
 | `cdx.mjs` → `cdx` | CLI that drives **Codex desktop app** threads: create a thread with a chosen model and effort, queue a prompt with `codex queue`, wait and print the reply. Reads `~/.codex` SQLite read-only. |
+| `menubar/` | **Delegate Bar**, a macOS menu bar app: which agents run in which project, and the quota left. See [Delegate Bar](#delegate-bar-agents-and-quota-in-the-macos-menu-bar). |
 | `skills/antigravity-desktop/` | Claude Code skill that teaches the agent to use `ag`. |
 | `skills/delegate/` | Claude Code skill (Vietnamese), `/delegate` hands work to Antigravity (default), `/delegate codex app …` to a Codex desktop thread via `cdx`, `/delegate codex …` to headless Codex CLI: spec → worker → compact JSON report, answering worker questions by resume, read-only review, parallel workers in git worktrees. Scripts in `scripts/`, per-worker details in `references/`. |
 
@@ -36,7 +37,7 @@ Lets Claude Code plan and hand work to worker agents (the Antigravity desktop ap
 The skill takes effect in a new Claude Code session. Other agents can read `skills/antigravity-desktop/SKILL.md` directly.
 
 ### For an agent installing on the user's behalf
-Run `./install.sh` in this folder. Then run `ag quit && ag start` and `ag doctor`. If `ag quit` refuses (an agent is working), tell the user and wait.
+Run `./install.sh` in this folder. Then run `ag quit && ag start` and `ag doctor`. If `ag quit` refuses (an agent is working), tell the user and wait. If the user wants the menu bar app, also run `menubar/build.sh && open "menubar/build/Delegate Bar.app"`.
 
 ## Usage
 ```bash
@@ -103,6 +104,56 @@ cdx wait <id> / cdx last <id> -n 2 / cdx status <id> / cdx list / cdx open <id>
 - `cdx new` runs one tiny first turn ("ready") with the chosen model: a thread keeps the model of its first turn, and queued messages carry none.
 - Approvals happen in the app; `cdx` cannot see or answer them. A turn waiting for approval looks like `running`.
 - Without the app, use the headless Codex CLI path of `delegate` (`t-run.sh`).
+
+## Delegate Bar: agents and quota in the macOS menu bar
+A native menu bar app that shows which agents run in which project, opens their chats, and shows the quota left for Claude, Antigravity and Codex. It costs no tokens.
+
+### Run it
+Needs macOS 14+, the Xcode command line tools (`xcode-select --install`) and the [install](#install) above. Antigravity, Codex and Claude Code are each optional; what is missing is left out.
+```bash
+menubar/build.sh && open "menubar/build/Delegate Bar.app"
+```
+- The build is local and ad-hoc signed: run it on each Mac, do not copy the app to another one.
+- Antigravity must have been started with `ag start`, otherwise the panel shows `no CDP on 127.0.0.1:9222`.
+- After `git pull` or a Node upgrade, run the same command again: it quits the old copy, and the app stores the folder `node` was found in.
+- Start at login: System Settings → General → Login Items → add `menubar/build/Delegate Bar.app`.
+
+### Use it
+- **Icon:** the number is how many agents are working. It turns into a speech bubble when one waits for approval, into a walking figure while out of desk is on.
+- **Projects:** the Claude Code sessions of a repository, then the Antigravity, Codex and Claude sub-agents working in it (worktrees count as their main checkout). Click an agent to open its chat, a project to fold it. Point at a project, or right-click it, to pin it or to hide it until an agent works there again.
+- **Which projects show:** the pinned ones, then the most recent, 3 in all (more when more are pinned). The rest, and every unpinned project idle for an hour, sit under "Show more".
+- **Quota:** one line per subscription with its tightest limit; click it for every limit. Read when the panel opens, at most every 5 minutes.
+- **Settings** (gear): language (Vietnamese or English), notifications, how long out of desk lasts, the auto-approved commands and the approval log.
+
+### Out of desk
+Answers "once" to Antigravity commands that match your list, so workers keep going while you are away. Everything else keeps waiting and sends a notification.
+- Off by default. It ends after 1, 2, 4 or 8 hours, or when the app quits. It keeps the Mac from idle sleep; a closed lid still sleeps.
+- The list has one regex per line, matched against the whole command; a command with a shell operator (`;`, `|`, `&`, `$`, …) never passes. It starts as a copy of `skills/delegate/references/approve-ios.txt`, which only allows a few `devlock` commands: add your own. Never add a command that can run another one (`zsh`, `python3`, `xcrun`).
+- List and log: `~/Library/Application Support/Delegate Bar/approve.txt` and `approvals.log`.
+
+### More than one Claude account
+The app shows every account signed in to Claude Code on this Mac. Give each extra account its own profile folder, named `~/.claude-<name>`:
+```bash
+CLAUDE_CONFIG_DIR="$HOME/.claude-max" claude auth login
+```
+An account that is signed in only in the Claude desktop app is not seen.
+
+### Limits
+- An Antigravity chat that is not open in a pane is not listed.
+- A Codex turn waiting for approval looks like running; `cdx` cannot see or answer it.
+- With several Claude sessions in one project, workers are listed under the project, not under the session that started them.
+- Reading the Antigravity quota opens a menu inside its window for about 2 s.
+
+### For agents
+The same data without the app, as text or JSON:
+```bash
+ag lanes --json      # every open Antigravity pane: state, chat, model, folder, pending question
+cdx active           # Codex threads working now, codex exec workers and subagents included (JSON)
+ag quota; cdx quota  # limits left, one line per model family
+AG_PANE=<window>/<pane> ag show   # bring that pane to the front
+ag approve <file>    # one pass: approve once what the file allows, leave the rest
+```
+Turning on out of desk or widening its list is the user's decision: never do it on your own. Code: `menubar/Data.swift` (what is read), `Views.swift` (the panel), `StatusBar.swift` (the icon). `build.sh` runs the self-test and fails when it does.
 
 ## delegate in short
 In Claude Code: `/delegate <task>` hands the task to Antigravity (default worker): it checks the environment, splits the task into parts, recommends a model per part and parallel windows when worth it, then sends it. `/delegate codex app <task>` sends it to a thread in the Codex desktop app (`cdx`), where you can watch it and approve commands; `/delegate codex <task>` runs headless Codex CLI with a JSON report. Scripts:
