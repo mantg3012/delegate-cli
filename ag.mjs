@@ -437,6 +437,22 @@ async function approveOnce(c, command) {
   } finally { free(); }
 }
 
+// One pass over every open pane: answers "once" for each command the file allows and leaves every other question alone.
+async function approveAll(file) {
+  let patterns; try { patterns = readPatterns(file); } catch (e) { die(`cannot use ${file}: ${e.message}`); }
+  for (const w of await appWindows()) {
+    const c = await connect(x => x.id === w.id);
+    try {
+      const ids = await c.run(S => [...document.querySelectorAll(S.paneEl)].map(p => p.dataset.paneId));
+      for (const id of ids.length ? ids : ['']) {
+        const pane = { id: c.id, send: c.send, run: c.runIn(id) }, s = await pane.run(pState), command = s.ask?.command?.trim();
+        if (!approvable(command, patterns)) continue;
+        console.log(JSON.stringify({ at: `${w.id.slice(0, 8)}/${id || 'pane-1'}`, conversation: s.conversation, command, result: await approveOnce(pane, command) }));
+      }
+    } finally { c.close(); }
+  }
+}
+
 // Every open pane of every window, with the folder its project works in. A lane is a linked git worktree.
 async function lanes() {
   const out = [], all = projects();
@@ -527,11 +543,13 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
                                  without a prompt: "Send now" for everything already queued (status shows queued: n)
   ag steer --all "<prompt>"       the same for every working lane (linked worktree) of the repo in this folder;
                                  only for the coordinator that owns all of them
-  ag lanes                       every open pane: state, folder, model, files changed, unread prompts, devlock job, last test
+  ag lanes [--json]              every open pane: state, folder, model, files changed, unread prompts, devlock job, last test
   ag wait [--timeout 600] [--no-bg] [--approve <file>]  wait until the agent stops running; also waits through idle-bg and
                                  90s after the last task exits (the agent usually wakes up); --no-bg returns on plain idle
   ag last [-n 2] [--max-chars 4000]   print the last n turns
   ag list [-n 10]                newest n sidebar conversations (short id, age since last activity or "open", title)
+  ag approve <file>              one pass over every open pane: approve once the commands listed in the file, leave the rest
+  ag show                        bring the window to the front (with AG_PANE: and focus that pane)
   ag open <conversation-id>      open a conversation (whole window; with AG_PANE: into that pane, layout kept)
   ag new [--project <name|path|keep>] [--model "<name> <effort>"|keep]
                                  start a new conversation in the current directory's project, default model as above
@@ -669,13 +687,14 @@ if (cmd === 'approve' && 'selftest' in o) {
   if (!isTopTier('gemini neon high') || !isTopTier('Gemini Neon Extra High') || isTopTier('gemini neon medium') || isTopTier('helium high') || isTopTier('orchestrator high')) die('model selftest failed');
   console.log('selftest OK'); process.exit(0);
 }
-if (cmd === 'lanes') { await printLanes(); process.exit(0); }
+if (cmd === 'lanes') { if (o.json) console.log(JSON.stringify(await lanes())); else await printLanes(); process.exit(0); }
+if (cmd === 'approve') { if (!o._[1]) die('approve needs a pattern file (see ag wait --approve)'); await approveAll(o._[1]); process.exit(0); }
 if (cmd === 'steer' && o.all) await steerAll(o._.slice(1).join(' '));
 const c = await connect();
 // raw evaluate: c.run itself throws when the pane is missing
 if (PANE && !(await c.send('Runtime.evaluate', { expression: `!!document.querySelector('${SEL.paneEl}[data-pane-id="${PANE}"]') || ('${PANE}' === 'pane-1' && !document.querySelector('${SEL.paneEl}'))`, returnByValue: true })).result.result.value) die(`pane ${PANE} not found in this window (see ag panes)`);
 const timeout = Number(o.timeout || 600), maxChars = Number(o['max-chars'] || 4000);
-const LOCKED = ['ask', 'steer', 'new', 'project', 'model', 'quota', 'answer', 'open', 'panes', 'windows', 'archive'];
+const LOCKED = ['ask', 'steer', 'new', 'project', 'model', 'quota', 'answer', 'open', 'panes', 'windows', 'archive', 'show'];
 let free = LOCKED.includes(cmd) ? await lockWindow(c.id) : () => {};
 
 try {
@@ -859,6 +878,12 @@ try {
       }
       console.log(s.state + (s.tasks ? ` [${s.tasks.join(', ')}]` : '') + (s.timeout ? ' (timed out)' : '') + askText(s) + note);
       break;
+    }
+
+    case 'show': {
+      // a pane that shows a question has no input to click; its window still comes to the front
+      if (PANE && await c.run((S, pane) => document.querySelectorAll(S.paneEl).length > 1 && !!document.querySelector(`${S.paneEl}[data-pane-id="${pane}"] ${S.input}`), PANE)) await focusPane(c);
+      await c.send('Page.bringToFront'); execFileSync('open', ['-a', 'Antigravity']); console.log('ok'); break;
     }
 
     case 'last': printTurns(await c.run(pTurns, Number(o.n || 2)), maxChars); break;

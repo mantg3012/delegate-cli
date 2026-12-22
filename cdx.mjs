@@ -3,7 +3,7 @@
 // message in that thread, visible in its window); reads state read-only from ~/.codex/*.sqlite.
 import { DatabaseSync } from 'node:sqlite';
 import { execFileSync, spawn } from 'node:child_process';
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -63,11 +63,12 @@ async function send(id, msg) {
   return base;
 }
 
-// a new thread keeps the model of its first turn: run a tiny first turn with the chosen model, then name it
-async function create(cwd, model, effort, name) {
+async function appServer() {
   const p = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
   let buf = '', done;
   const wait = {}, finished = new Promise(ok => (done = ok));
+  const gone = new Promise((_, bad) => { p.on('error', bad); p.on('exit', () => bad(new Error('codex app-server exited'))); });
+  gone.catch(() => {}); // killing it after use is not an error
   p.stdout.on('data', d => {
     buf += d; let i;
     while ((i = buf.indexOf('\n')) >= 0) {
@@ -77,13 +78,21 @@ async function create(cwd, model, effort, name) {
     }
   });
   let n = 0;
-  const call = (method, params) => new Promise((ok, bad) => {
+  const call = (method, params) => Promise.race([gone, new Promise((ok, bad) => {
     const id = n++; wait[id] = m => m.error ? bad(new Error(`${method}: ${m.error.message}`)) : ok(m.result);
     p.stdin.write(JSON.stringify({ id, method, params }) + '\n');
-  });
+  })]);
+  await call('initialize', { clientInfo: { name: 'cdx', version: '1' } });
+  p.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n');
+  return { call, finished, kill: () => p.kill() };
+}
+
+// a new thread keeps the model of its first turn: run a tiny first turn with the chosen model, then name it
+async function create(cwd, model, effort, name) {
+  let s;
   try {
-    await call('initialize', { clientInfo: { name: 'cdx', version: '1' } });
-    p.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n');
+    s = await appServer();
+    const { call, finished } = s;
     const { thread: t } = await call('thread/start', { cwd, model, config: { model_reasoning_effort: effort } });
     await call('turn/start', { threadId: t.id, model, effort, input: [{ type: 'text', text: 'Reply with the single word: ready', text_elements: [] }] });
     const r = await Promise.race([finished, new Promise(ok => setTimeout(ok, 120000, null).unref())]);
@@ -91,7 +100,38 @@ async function create(cwd, model, effort, name) {
     await call('thread/name/set', { threadId: t.id, name });
     return t.id;
   } catch (e) { die('could not create the thread: ' + e.message); }
-  finally { p.kill(); }
+  finally { s?.kill(); }
+}
+
+// same line format as `ag quota`
+async function quota() {
+  let s;
+  try {
+    s = await appServer();
+    const { rateLimits: l } = await s.call('account/rateLimits/read');
+    const left = t => { const m = Math.max(0, Math.round((t - Date.now() / 1000) / 60)), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24; return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`; };
+    const rows = [l.secondary, l.primary].filter(Boolean).map(w =>
+      `${w.windowDurationMins === 10080 ? 'Weekly' : w.windowDurationMins / 60 + 'h'} limit ${Math.max(0, 100 - Math.round(w.usedPercent))}% left${w.resetsAt ? ' Resets in ' + left(w.resetsAt) : ''}`);
+    console.log(`Codex: ${rows.join(', ') || 'no limits reported'}`);
+  } catch (e) { die('could not read the quota: ' + e.message); }
+  finally { s?.kill(); }
+}
+
+// Every thread working right now: app threads, `codex exec` workers and the subagents they spawn.
+// shortcut: a crash leaves a turn inProgress forever, so a thread whose rollout was not written for 30 min is
+// skipped; raise it if commands that stay silent for longer drop out of the list.
+function active() {
+  const live = f => { try { return Date.now() - statSync(f).mtimeMs < 30 * 60000; } catch { return false; } };
+  const rows = state.prepare(`SELECT id, cwd, source, model, rollout_path, first_user_message, COALESCE(name, title) title FROM threads
+    WHERE archived = 0 AND (source IN ('vscode', 'exec', 'cli') OR source LIKE '%thread_spawn%') ORDER BY updated_at DESC LIMIT 100`).all();
+  return rows.filter(r => live(r.rollout_path)).map(r => ({ r, state: stateOf(r.id) })).filter(x => x.state !== 'idle').map(({ r, state }) => {
+    const turn = turns(r.id).at(-1), last = turn && items(r.id, turn.turn_id).findLast(i => ['commandExecution', 'agentMessage'].includes(i.item_type));
+    const now = last && (last.item_type === 'commandExecution' ? '$ ' + String(JSON.parse(last.item_json).command) : text(last));
+    // a delegate worker's prompt starts with the shared rules; its spec heading says what the task is
+    const title = /^#[ \t]+(Spec:[^\r\n]+)/m.exec(r.first_user_message || '')?.[1] || r.title || '';
+    const line = (s, n) => s.replace(/\s+/g, ' ').trim().slice(0, n);
+    return { id: r.id, state, title: line(title, 80), cwd: r.cwd, model: r.model, now: now && line(now, 160) };
+  });
 }
 
 function parse(argv) {
@@ -119,6 +159,8 @@ const HELP = `cdx — drive Codex desktop app threads (send with codex queue, re
   cdx last <id> [-n 1]           print the last n turns
   cdx status <id>                state (idle|queued|running), turns, model, folder, title
   cdx list [-n 10] [--all]         newest app threads of this folder (--all: every folder)
+  cdx active                     threads working now, codex exec workers and subagents included, as JSON
+  cdx quota                      account limits left, same format as ag quota
   cdx open <id>                  show the thread in the app
 Ids: any unique prefix (8 chars as in cdx list). Approvals: answer them in the Codex app; cdx cannot.
 Errors print "cdx: <reason>" and exit 1.`;
@@ -144,6 +186,10 @@ if (cmd === 'new') {
     ${o.all ? '' : 'AND (cwd = ? OR cwd LIKE ?)'} ORDER BY updated_at DESC LIMIT ?`)
     .all(...(o.all ? [] : [cwd, cwd + '/%']), +(o.n || 10));
   console.log(rows.map(r => `${r.id.slice(0, 8)}\t${age(r.updated_at)}\t${stateOf(r.id)}\t${r.title.replace(/\s+/g, ' ').slice(0, 70)}${o.all ? '\t' + r.cwd : ''}`).join('\n') || '(no app threads for this folder; cdx list --all)');
+} else if (cmd === 'active') {
+  console.log(JSON.stringify(active()));
+} else if (cmd === 'quota') {
+  await quota();
 } else {
   if (!arg) die(`${cmd} needs a thread id (see cdx list)`);
   const t = thread(arg), id = t.id;
