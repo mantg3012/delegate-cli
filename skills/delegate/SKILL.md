@@ -46,7 +46,8 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
 7. **Không lãng phí:**
    - Mặc định nói tiếp chat cũ khi cùng tính năng hoặc cùng file, **kể cả phase/plan sau**; tuổi chat hay số lượt không phải lý do mở chat mới. Chỉ mở chat mới theo các lý do ở mục "New chat or continue" của skill `antigravity-desktop` (khác chủ đề, song song/review độc lập, đổi model, chat hỏng), và ghi lý do đó cho người dùng trong một dòng. Chat dài (`ag usage <id>`: `ctx` > ~200k) mà việc tiếp không nhỏ → `/compact` rồi làm tiếp trong chat đó (`references/antigravity.md` bước 3). Không đổi model của chat đang dùng.
    - Prompt luôn có footer giới hạn phạm vi (reference bước 3): thiếu nó agent dò cả máy (đo được 1,6M → 36k token).
-   - Không poll: một `ag wait --timeout 3000` chạy nền cho mỗi worker, chờ thông báo; output có sẵn report. Mỗi lần thức dậy Claude đọc lại cả context của mình (đo được trung bình ~230k token).
+   - Không poll: một `ag wait --timeout 3000 --max-turns 150` chạy nền cho mỗi worker, chờ thông báo; output có sẵn report. Mỗi lần thức dậy Claude đọc lại cả context của mình (đo được trung bình ~230k token).
+   - Không chờ bằng `sleep N; <kiểm tra>` lặp lại. Chờ build, file hay tiến trình: một lệnh `run_in_background` tự thoát khi xong hoặc hết giờ, ví dụ `for i in {1..600}; do [[ -f <file> ]] && exit 0; sleep 5; done; exit 1`. `sleep` ngắn trong một lệnh (chờ app mở) thì được.
    - Figma: worker giữ kết nối `moniq-mcp-go` (plugin chỉ nhận một MCP client). Khi đã giao việc Figma, Claude không gọi tool `moniq-mcp-go` cho tới khi worker xong.
    - Báo người dùng các chat/cửa sổ test đã tạo để họ archive.
 

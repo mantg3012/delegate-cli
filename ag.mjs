@@ -210,7 +210,7 @@ async function fullState(c) {
   return { ...s, state: 'idle-bg', bg, ...(tasks.length && { tasks }) };
 }
 
-async function waitIdle(c, timeoutS, bg = true) {
+async function waitIdle(c, timeoutS, bg = true, over = async () => false) {
   const t0 = Date.now(), GRACE = 90000, SETTLE = 6000;
   let bgEnd = 0, idleAt = 0;
   // the stop button can appear a beat after send; give it 5s to show up
@@ -218,7 +218,7 @@ async function waitIdle(c, timeoutS, bg = true) {
   while (Date.now() - t0 < timeoutS * 1000) {
     const s = bg ? await fullState(c) : await c.run(pState);
     if (s.state !== 'idle') idleAt = 0;
-    if (s.state === 'running') { bgEnd = 0; await sleep(500); continue; }
+    if (s.state === 'running') { if (await over()) return { ...s, over: true }; bgEnd = 0; await sleep(500); continue; }
     if (s.state === 'idle-bg') { bgEnd = Date.now(); await sleep(2000); continue; }
     // after a background task exits, give the agent time to wake up before calling it idle
     if (s.state === 'idle' && bgEnd && Date.now() - bgEnd < GRACE) { await sleep(1000); continue; }
@@ -545,8 +545,9 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
   ag steer --all "<prompt>"       the same for every working lane (linked worktree) of the repo in this folder;
                                  only for the coordinator that owns all of them
   ag lanes [--json]              every open pane: state, folder, model, files changed, unread prompts, devlock job, last test
-  ag wait [--timeout 600] [--no-bg] [--approve <file>] [--max-chars 4000]  wait until the agent stops running, then print the
-                                 state and, when idle, its last reply; also waits through idle-bg and
+  ag wait [--timeout 600] [--no-bg] [--approve <file>] [--max-turns <n>] [--max-chars 4000]  wait until the agent stops running, then print
+                                 the state, the chat's turns and context, and, when idle, its last reply; --max-turns returns
+                                 early, agent still working, after n model turns in this wait; also waits through idle-bg and
                                  90s after the last task exits (the agent usually wakes up); --no-bg returns on plain idle
   ag last [-n 2] [--max-chars 4000]   print the last n turns
   ag list [-n 10]                newest n sidebar conversations (short id, age since last activity or "open", title)
@@ -631,7 +632,7 @@ function pbFields(b, path = '', out = {}, depth = 0) {
 // Token usage of one conversation from the app's local DB, no CDP needed.
 // shortcut: field meanings inferred from data (/1/4/2 new input, /1/4/5 cached, /1/4/3 output, /1/9/10/1 context,
 // /1/9/10/4 context limit); recheck with `ag usage` against a fresh chat after an app update.
-async function usage(id) {
+async function chatUsage(id) {
   if (id && !/^[\w-]+$/.test(id)) die('conversation id looks wrong (see ag list): ' + id);
   const dir = join(homedir(), '.gemini/antigravity/conversations');
   const mtime = f => Math.max(...[f, f + '-wal'].map(x => existsSync(x) ? statSync(x).mtimeMs : 0));
@@ -653,7 +654,19 @@ async function usage(id) {
   db.close();
   const k = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.round(n / 1e3) + 'k';
   const pct = fresh + cached ? Math.round(100 * cached / (fresh + cached)) : 0;
-  console.log(`${basename(file, '.db')}\tturns=${turns} new=${k(fresh)} cached=${pct}% out=${k(out)} ctx=${k(ctx)}/${k(limit)} age=${Math.round((Date.now() - mtime(file)) / 60000)}m`);
+  return { turns, ctx, line: `${basename(file, '.db')}\tturns=${turns} new=${k(fresh)} cached=${pct}% out=${k(out)} ctx=${k(ctx)}/${k(limit)} age=${Math.round((Date.now() - mtime(file)) / 60000)}m` };
+}
+const COMPACT_AT = 200000;
+const usageNote = u => `[turns=${u.turns} ctx=${Math.round(u.ctx / 1e3)}k${u.ctx > COMPACT_AT ? '; long chat: start the next task here with /compact, not before a small fix or an answer' : ''}]`;
+// true once `max` model turns were added since the first call; reads the DB at most every 15s
+function turnLimit(max, count, now = Date.now) {
+  let base, next = 0;
+  return async () => {
+    if (now() < next) return false;
+    next = now() + 15000;
+    const n = await count(); base ??= n;
+    return n - base >= max;
+  };
 }
 
 const o = parse(process.argv.slice(2));
@@ -673,9 +686,13 @@ if (cmd === 'usage' && 'selftest' in o) {
   // {1: {4: {2: 100, 5: 900}, 9: {10: {1: 5000}}}} plus a field-1 string that is not a message
   const m = pbFields(Uint8Array.from([0x0a, 14, 0x22, 5, 0x10, 100, 0x28, 0x84, 0x07, 0x4a, 5, 0x52, 3, 0x08, 0x88, 0x27, 0x12, 2, 0xff, 0xff]));
   if (m['/1/4/2'] !== 100 || m['/1/4/5'] !== 900 || m['/1/9/10/1'] !== 5000) die('selftest failed: ' + JSON.stringify(m));
+  let t = 0, n = 40; const over = turnLimit(5, async () => n, () => t), got = [];
+  for (const [at, turns] of [[0, 40], [1000, 99], [15000, 44], [30000, 45]]) { t = at; n = turns; got.push(await over()); }
+  if (got.join() !== 'false,false,false,true') die('selftest failed: turnLimit ' + got);
+  if (usageNote({ turns: 3, ctx: 200000 }).includes('/compact') || !usageNote({ turns: 3, ctx: 200001 }).includes('/compact')) die('selftest failed: usageNote');
   console.log('selftest OK'); process.exit(0);
 }
-if (cmd === 'usage') { await usage(o._[1]); process.exit(0); }
+if (cmd === 'usage') { console.log((await chatUsage(o._[1])).line); process.exit(0); }
 const appWindows = () => fetch(`http://127.0.0.1:${PORT}/json/list`).then(r => r.json(), () => die(`no CDP on 127.0.0.1:${PORT}; run: ag start`))
   .then(l => l.filter(x => x.type === 'page' && /^https?:\/\/127\.0\.0\.1:/.test(x.url)));
 if (cmd === 'windows' && !o.new && !o.close) {
@@ -890,16 +907,24 @@ try {
 
     case 'wait': {
       const patterns = o.approve ? readPatterns(o.approve) : [], end = Date.now() + timeout * 1000;
+      const max = 'max-turns' in o ? Number(o['max-turns']) : 0;
+      if ('max-turns' in o && !(Number.isInteger(max) && max > 0)) die('--max-turns needs a whole number above 0');
+      // a split window without AG_PANE lists several chats in its URL: no single id
+      const chat = (await c.run(pState)).url?.match(/^\/c\/([\w-]+)$/)?.[1];
+      if (max && !chat) die('--max-turns: cannot tell which chat this is; set AG_PANE');
+      const over = max ? turnLimit(max, async () => (await chatUsage(chat)).turns) : undefined;
       let s, note = '';
       for (;;) {
-        s = await waitIdle(c, Math.max(1, (end - Date.now()) / 1000), !o['no-bg']);
+        s = await waitIdle(c, Math.max(1, (end - Date.now()) / 1000), !o['no-bg'], over);
         const command = s.ask?.command?.trim();
         if (s.state !== 'waiting-input' || s.timeout || !approvable(command, patterns)) break;
         const r = await approveOnce(c, command);
         if (r !== 'ok') { s = await fullState(c); note = `\nnot approved: ${r}`; break; }
         console.log(`approved once: ${command}`);
       }
-      console.log(s.state + (s.tasks ? ` [${s.tasks.join(', ')}]` : '') + (s.timeout ? ' (timed out)' : '') + askText(s) + note);
+      console.log(s.state + (s.tasks ? ` [${s.tasks.join(', ')}]` : '') + (s.timeout ? ' (timed out)' : '') + (s.over ? ` (over ${max} turns in this wait; still working)` : '') + askText(s) + note);
+      // information only: a missing or changed DB must not fail a finished wait
+      if (chat && s.state !== 'waiting-input') try { console.log(usageNote(await chatUsage(chat))); } catch {}
       // the reply comes with the state, so the caller needs no second command to read it
       if (s.state === 'idle' && !s.timeout) printTurns(await c.run(pTurns, 1), maxChars);
       break;

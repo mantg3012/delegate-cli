@@ -17,7 +17,9 @@ FAQ Antigravity (https://antigravity.google/docs/faq/, đọc 2026-11-26) ghi d�
    ag list -n 3
    ```
    Footer này quan trọng: không có nó agent hay dò môi trường (một repo khác đo được 1,6M → 36k token cho cùng việc).
-4. Chờ bằng Bash `run_in_background`: `ag wait --timeout 3000`; spec có build/test qua `devlock` thì `ag wait --timeout 3000 --approve $d/../references/approve-ios.txt`. Output là trạng thái, kèm report JSON khi `idle`: đọc thẳng, không gọi thêm `ag last`/`ag status`. Nếu `idle` mà tin cuối không phải JSON, xem mục "Bẫy" trước khi nhắc.
+4. Chờ bằng Bash `run_in_background`: `ag wait --timeout 3000 --max-turns 150`; spec có build/test qua `devlock` thì thêm `--approve $d/../references/approve-ios.txt`. Output là trạng thái, dòng `[turns=… ctx=…]`, kèm report JSON khi `idle`: đọc thẳng, không gọi thêm `ag last`/`ag status`/`ag usage`.
+   - `running (over 150 turns …)`: worker vẫn chạy, có thể đang lặp (trung vị 25 lượt/chat; 15/204 chat vượt 150). Xem `ag last -n 1 --max-chars 600` một lần: có tiến triển thì `ag wait` lại; lặp cùng một lỗi thì `ag steer` chỉ hướng, hoặc `ag stop` rồi chia nhỏ.
+   - Dòng `long chat` (ctx > 200k): việc kế tiếp không nhỏ trong chat đó phải mở đầu bằng `/compact` (bước 3). Nếu `idle` mà tin cuối không phải JSON, xem mục "Bẫy" trước khi nhắc.
 5. `waiting-input` (agent xin chạy lệnh): output đã kèm lệnh; duyệt bằng `ag answer <n>` theo luật của skill `antigravity-desktop`, rồi quay lại bước 4. `--approve` ở bước 4 đã tự duyệt một lần các lệnh `devlock` an toàn, chỉ dừng ở lệnh khác. MCP tool của Antigravity mặc định cũng hỏi duyệt.
 6. Trả lời `needs_answer` / resume: luôn vào chính chat đó, không `/compact` trước khi trả lời. Continue: chạy song song thì pane của worker vẫn giữ chat, gửi thẳng bằng `AG_PANE=<pane>`; không split mà cửa sổ đang mở hội thoại khác thì `ag open <id>` trước, rồi `ag ask --no-wait "$(cat .ai/specs/<slug>.answer<n>.txt)"` và quay lại bước 4.
 7. Xong hẳn: dọn file của `<slug>` theo mục 8 SKILL.md.

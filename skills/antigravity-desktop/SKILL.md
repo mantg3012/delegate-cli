@@ -21,7 +21,7 @@ A window can be split into panes, one chat each; with `AG_PANE=<id>` every comma
 | `ag lanes` | every open pane of every window: state, folder, model, files changed, unread prompts, devlock job, last test |
 | `ag steer --all "<prompt>"` | one message to every working lane (linked worktree) of the repo in the current folder; idle lanes are skipped and listed. Only for the coordinator that owns every working lane of that repo; otherwise steer each of your own lanes |
 | `ag steer ["<prompt>"]` | correct or inform an agent that is `running` or `idle-bg`: it reads the prompt now and its background commands keep running. Without a prompt: pushes everything queued (`queued` in `ag status`). `ag ask --queue` leaves the prompt waiting until the turn and its commands end | `sent now` |
-| `ag wait [--timeout s] [--no-bg]` | block until not running, through `idle-bg` and up to 90 s after it ends (the agent usually wakes) | `idle` + last reply / `waiting-input` + question |
+| `ag wait [--timeout s] [--max-turns n] [--no-bg]` | block until not running, through `idle-bg` and up to 90 s after it ends (the agent usually wakes); `--max-turns` also returns, agent still working, after n model turns in this wait | `idle` + `[turns= ctx=]` + last reply / `waiting-input` + question |
 | `ag answer <n> ["text"]` / `ag answer skip` | answer the pending card (`1` allow once, last option = No + text) / dismiss it (= denied) | `ok` |
 | `ag last [-n 2]` | last n turns of the open conversation | turns |
 | `ag list [-n 10]` / `ag open <id>` / `ag new` | newest chats (short id, age like `6m` or `open`, title) / open one / new-chat page in cwd's project. In a split window both need `AG_PANE` and replace that pane's chat, layout kept | |
@@ -74,7 +74,7 @@ Start a new chat only for one of these reasons:
 
 Age, number of turns or a long history is not a reason. Unsure → continue.
 
-**Long chat → compact, not a new chat.** Same topic, `ag usage <id>` shows `ctx` > ~200k, and the next work is more than a small fix or an answer: `ag ask --no-wait "/compact Keep <decisions, rules, report format>. Next task: <task>"` summarizes the history, then does the task in the same turn. Bare `/compact` summarizes and stops.
+**Long chat → compact, not a new chat.** Same topic, `ag wait` prints `long chat` (or `ag usage <id>` shows `ctx` > ~200k), and the next work is more than a small fix or an answer: `ag ask --no-wait "/compact Keep <decisions, rules, report format>. Next task: <task>"` summarizes the history, then does the task in the same turn. Bare `/compact` summarizes and stops.
 - Only when the agent is idle and you have read its last reply; never in the middle of a question or a running task.
 - The next turn re-reads the summary without cache, so do not compact a small chat. Measured 2026-12-21: `ctx` 61k → 29k, of which ~20k is fixed overhead; decisions and report format survived.
 - `/compact` must be the first word. `ag` picks it from the app's menu and stops if it is not there. After bare `/compact`, `ag usage` shows the new `ctx` only after the next turn.

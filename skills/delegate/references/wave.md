@@ -50,7 +50,7 @@ Bước 1–4, 8–10 như trên (`new`, `collect`, `rm` không phụ thuộc wo
    ```bash
    cd ../<repo>-<wave>-<name> && AG_PANE=<pane> ag ask --new --no-wait --model "<model>" "$(cat $d/worker-rules.md; echo "Spec file: .ai/specs/<wave>-<name>.md"; cat .ai/specs/<wave>-<name>.md; echo; echo '<footer + schema như references/antigravity.md bước 3>')"
    ```
-3. Chờ: mỗi worker một Bash `run_in_background`: `AG_PANE=<pane> ag wait --timeout 3000` (có build/test qua `devlock`: thêm `--approve $d/../references/approve-ios.txt`); output có sẵn report. Thêm tay một dòng vào `.ai/specs/<wave>.board` ở repo chính (`<name> <status> <tóm tắt>`).
+3. Chờ: mỗi worker một Bash `run_in_background`: `AG_PANE=<pane> ag wait --timeout 3000 --max-turns 150` (có build/test qua `devlock`: thêm `--approve $d/../references/approve-ios.txt`); output có sẵn report. Thêm tay một dòng vào `.ai/specs/<wave>.board` ở repo chính (`<name> <status> <tóm tắt>`).
 4. Trả lời: `AG_PANE=<pane> ag ask --no-wait "$(cat <repo chính>/.ai/specs/<wave>-<name>.answer<n>.txt)"`, rồi chờ như bước 3.
 5. Quyền "always allow" file theo đúng path: worktree là path mới nên agent có thể hỏi duyệt lại; duyệt theo luật `antigravity-desktop`.
 6. Máy thật/simulator: mọi build và test chạy qua `devlock build` và `devlock test`, tự xếp hàng.
