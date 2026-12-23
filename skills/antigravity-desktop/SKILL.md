@@ -21,7 +21,7 @@ A window can be split into panes, one chat each; with `AG_PANE=<id>` every comma
 | `ag lanes` | every open pane of every window: state, folder, model, files changed, unread prompts, devlock job, last test |
 | `ag steer --all "<prompt>"` | one message to every working lane (linked worktree) of the repo in the current folder; idle lanes are skipped and listed. Only for the coordinator that owns every working lane of that repo; otherwise steer each of your own lanes |
 | `ag steer ["<prompt>"]` | correct or inform an agent that is `running` or `idle-bg`: it reads the prompt now and its background commands keep running. Without a prompt: pushes everything queued (`queued` in `ag status`). `ag ask --queue` leaves the prompt waiting until the turn and its commands end | `sent now` |
-| `ag wait [--timeout s] [--no-bg]` | block until not running, through `idle-bg` and up to 90 s after it ends (the agent usually wakes) | `idle` / `waiting-input` + question |
+| `ag wait [--timeout s] [--no-bg]` | block until not running, through `idle-bg` and up to 90 s after it ends (the agent usually wakes) | `idle` + last reply / `waiting-input` + question |
 | `ag answer <n> ["text"]` / `ag answer skip` | answer the pending card (`1` allow once, last option = No + text) / dismiss it (= denied) | `ok` |
 | `ag last [-n 2]` | last n turns of the open conversation | turns |
 | `ag list [-n 10]` / `ag open <id>` / `ag new` | newest chats (short id, age like `6m` or `open`, title) / open one / new-chat page in cwd's project. In a split window both need `AG_PANE` and replace that pane's chat, layout kept | |
@@ -58,7 +58,7 @@ A window splits into panes, each with its own agent, so the user can watch every
 `ask`/`wait` ending in `[state: waiting-input]` already show the question, command and numbered options; do not call `status` again.
 - `ag answer 1` (once) only for what the user's request clearly covers. Destructive, outside the project, credentials, or network beyond the task → show the user the command and ask first.
 - Never pick `2`/`3` (always allow) yourself; if a harmless tool keeps asking, tell the user they can choose it in the app.
-- Then `ag wait`, then `ag last -n 1` for the reply.
+- Then `ag wait`; it prints the reply when the agent is done.
 - `ag wait --approve <file>` picks option 1 for commands that match a line (regex, whole command) of the file and stops at any other; shell operators never match. Put in it only commands the task assigned, never one that runs another command (`devlock run`, `zsh`).
 
 ## New chat or continue
@@ -92,10 +92,10 @@ User named one → use it. Continuing → keep the chat's model (a change breaks
 - Say which tier and why in one line. A tier-1/2 task that fails or gets stuck → retry once a tier up in a new chat.
 
 ## Saving tokens
-- `ask` prints only the new reply; do not follow it with `last` or `status`.
+- `ask` and `wait` print the reply; do not follow them with `last` or `status`.
 - `--max-chars N` caps output (default 4000; a few hundred for checks). A cut reply ends with `…[+N chars; all: …]`; run that only if needed.
 - Tell the agent to be brief and to write long results to a file and reply with the path.
-- Never poll. Long tasks: `ag ask --no-wait`, do other work, then `ag wait`. Keep `--timeout` below your shell timeout (Bash 120 s → `--timeout 110`); a killed `ag` leaves the agent running.
+- Never poll. Long tasks: `ag ask --no-wait`, then one `ag wait --timeout 3000` in a background shell (`run_in_background`), which wakes you once. Every extra wait re-reads your whole context (measured: ~230k tokens a time). Not above 3000: past an hour your own cache is cold. Foreground `ag wait --timeout 110` (below Bash's 120 s) only for replies due within two minutes; a killed `ag` leaves the agent running.
 - `ag screenshot` only to debug `ag` itself.
 
 ## Know before using

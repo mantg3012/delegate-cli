@@ -46,7 +46,7 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
 7. **Không lãng phí:**
    - Mặc định nói tiếp chat cũ khi cùng tính năng hoặc cùng file, **kể cả phase/plan sau**; tuổi chat hay số lượt không phải lý do mở chat mới. Chỉ mở chat mới theo các lý do ở mục "New chat or continue" của skill `antigravity-desktop` (khác chủ đề, song song/review độc lập, đổi model, chat hỏng), và ghi lý do đó cho người dùng trong một dòng. Chat dài (`ag usage <id>`: `ctx` > ~200k) mà việc tiếp không nhỏ → `/compact` rồi làm tiếp trong chat đó (`references/antigravity.md` bước 3). Không đổi model của chat đang dùng.
    - Prompt luôn có footer giới hạn phạm vi (reference bước 3): thiếu nó agent dò cả máy (đo được 1,6M → 36k token).
-   - Không poll: `ag wait` chạy nền, chờ thông báo.
+   - Không poll: một `ag wait --timeout 3000` chạy nền cho mỗi worker, chờ thông báo; output có sẵn report. Mỗi lần thức dậy Claude đọc lại cả context của mình (đo được trung bình ~230k token).
    - Figma: worker giữ kết nối `moniq-mcp-go` (plugin chỉ nhận một MCP client). Khi đã giao việc Figma, Claude không gọi tool `moniq-mcp-go` cho tới khi worker xong.
    - Báo người dùng các chat/cửa sổ test đã tạo để họ archive.
 
@@ -88,7 +88,13 @@ Xem trước khi chia và mỗi lần một lane báo về: `devlock status`, h�
 
 ## 0. Giữ context ngắn
 - Đọc report bằng output của script, không mở file report/log trừ khi output báo thiếu.
-- Context đã dài (nhiều vòng giao việc): đề nghị người dùng mở session mới. Trước đó ghi `.ai/specs/<slug>.handoff.md` (tối đa ~40 dòng): mục tiêu, spec, run số mấy, session id, việc xong/còn lại, quyết định đã chốt, bẫy đã gặp.
+- **Gợi ý `/compact` cho người dùng** khi context của Claude > ~150k token (`get_usage`; không có tool đó thì sau mỗi đợt giao việc dài) và còn việc tiếp. Chỉ gợi ý giữa hai đợt: đã đọc hết report, không worker nào đang chạy hay chờ trả lời.
+  1. Ghi `.ai/specs/<slug>.handoff.md` (tối đa ~40 dòng): mục tiêu, spec, run số mấy, session/chat id và pane, việc xong/còn lại, quyết định đã chốt, bẫy đã gặp.
+  2. Đưa người dùng lệnh đã điền sẵn để dán (Claude không tự chạy được `/compact`), kèm một dòng lý do (context đang bao nhiêu):
+     ```text
+     /compact Giữ lại: file handoff .ai/specs/<slug>.handoff.md (đọc lại đầu tiên); các rule đang áp dụng (skill delegate, AGENTS.md, yêu cầu người dùng đã nêu trong phiên); quyết định đã chốt; chat id/pane của worker; việc còn lại: <việc tiếp>. Bỏ: nội dung report đã xử lý, output lệnh, log.
+     ```
+  3. Sau compact: đọc handoff và phần skill cần cho bước tiếp rồi làm tiếp. Người dùng không muốn compact thì cứ tiếp tục, không nhắc lại trong đợt đó. Chỉ đề nghị session mới khi đổi sang việc khác.
 
 ## 1. Audit nhẹ
 - Đọc `AGENTS.md`/`CLAUDE.md` của repo; grep đúng chỗ liên quan. Phần đọc nhiều thì giao worker research.

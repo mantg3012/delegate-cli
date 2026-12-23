@@ -545,7 +545,8 @@ const HELP = `ag — control the Antigravity desktop app (CDP on 127.0.0.1:${POR
   ag steer --all "<prompt>"       the same for every working lane (linked worktree) of the repo in this folder;
                                  only for the coordinator that owns all of them
   ag lanes [--json]              every open pane: state, folder, model, files changed, unread prompts, devlock job, last test
-  ag wait [--timeout 600] [--no-bg] [--approve <file>]  wait until the agent stops running; also waits through idle-bg and
+  ag wait [--timeout 600] [--no-bg] [--approve <file>] [--max-chars 4000]  wait until the agent stops running, then print the
+                                 state and, when idle, its last reply; also waits through idle-bg and
                                  90s after the last task exits (the agent usually wakes up); --no-bg returns on plain idle
   ag last [-n 2] [--max-chars 4000]   print the last n turns
   ag list [-n 10]                newest n sidebar conversations (short id, age since last activity or "open", title)
@@ -899,6 +900,8 @@ try {
         console.log(`approved once: ${command}`);
       }
       console.log(s.state + (s.tasks ? ` [${s.tasks.join(', ')}]` : '') + (s.timeout ? ' (timed out)' : '') + askText(s) + note);
+      // the reply comes with the state, so the caller needs no second command to read it
+      if (s.state === 'idle' && !s.timeout) printTurns(await c.run(pTurns, 1), maxChars);
       break;
     }
 

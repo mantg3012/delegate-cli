@@ -17,8 +17,8 @@ FAQ Antigravity (https://antigravity.google/docs/faq/, đọc 2026-11-26) ghi d�
    ag list -n 3
    ```
    Footer này quan trọng: không có nó agent hay dò môi trường (một repo khác đo được 1,6M → 36k token cho cùng việc).
-4. Chờ bằng Bash `run_in_background`: `ag wait --timeout 3000`, rồi `ag last -n 1 --max-chars 2500`. Đó là report JSON, đọc thẳng. Nếu `idle` mà tin cuối không phải JSON, xem mục "Bẫy" trước khi nhắc.
-5. `waiting-input` (agent xin chạy lệnh): output đã kèm lệnh; duyệt bằng `ag answer <n>` theo luật của skill `antigravity-desktop`, rồi quay lại bước 4. Để khỏi trông: `ag wait --approve <skill delegate>/references/approve-ios.txt` tự duyệt một lần các lệnh `devlock` an toàn, gặp lệnh khác thì dừng và báo. MCP tool của Antigravity mặc định cũng hỏi duyệt.
+4. Chờ bằng Bash `run_in_background`: `ag wait --timeout 3000`; spec có build/test qua `devlock` thì `ag wait --timeout 3000 --approve $d/../references/approve-ios.txt`. Output là trạng thái, kèm report JSON khi `idle`: đọc thẳng, không gọi thêm `ag last`/`ag status`. Nếu `idle` mà tin cuối không phải JSON, xem mục "Bẫy" trước khi nhắc.
+5. `waiting-input` (agent xin chạy lệnh): output đã kèm lệnh; duyệt bằng `ag answer <n>` theo luật của skill `antigravity-desktop`, rồi quay lại bước 4. `--approve` ở bước 4 đã tự duyệt một lần các lệnh `devlock` an toàn, chỉ dừng ở lệnh khác. MCP tool của Antigravity mặc định cũng hỏi duyệt.
 6. Trả lời `needs_answer` / resume: luôn vào chính chat đó, không `/compact` trước khi trả lời. Continue: chạy song song thì pane của worker vẫn giữ chat, gửi thẳng bằng `AG_PANE=<pane>`; không split mà cửa sổ đang mở hội thoại khác thì `ag open <id>` trước, rồi `ag ask --no-wait "$(cat .ai/specs/<slug>.answer<n>.txt)"` và quay lại bước 4.
 7. Xong hẳn: dọn file của `<slug>` theo mục 8 SKILL.md.
 
@@ -42,5 +42,5 @@ FAQ Antigravity (https://antigravity.google/docs/faq/, đọc 2026-11-26) ghi d�
    Model swarm (người dùng, 2026-12-07): chỉ `gemini neon medium` hoặc `gemini neon high` (cần `--after-fail`); Orchestrator: `--model "orchestrator"` (từ 2026-12-20 menu không còn mức effort cho Orchestrator; effort ghi kèm bị bỏ qua). Brief ghi cùng model đó cho mọi worker.
 3. Theo dõi tới khi xong, không bỏ giữa chừng. Lặp: `ag wait --timeout 3000` (Bash `run_in_background`), rồi:
    - `waiting-input`: câu hỏi quyền của worker hiện trong chat coordinator; duyệt bằng `ag answer` theo luật của skill `antigravity-desktop`, rồi `ag wait` lại.
-   - `idle`: `ag swarm` đọc board. Còn task chưa xong hoặc worker `Blocked` → đọc `ag last -n 1`, trả lời coordinator nếu nó hỏi, rồi `ag wait` lại. Mọi task xong → đọc report.
+   - `idle`: `ag swarm` đọc board. Còn task chưa xong hoặc worker `Blocked` → đọc tin cuối (có sẵn trong output của `ag wait`), trả lời coordinator nếu nó hỏi, rồi `ag wait` lại. Mọi task xong → đọc report.
 4. Worker swarm có thể không có MCP tool (2026-12-06, board ghi worker thiếu `moniq-mcp-go`): việc Figma giao cho một chat thường, không qua swarm.
