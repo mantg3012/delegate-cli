@@ -96,8 +96,12 @@ def dynamic_lines(repo):
     out.append(f"{'BẬN' if busy else 'app'}: state={s.get('state')}, chat={s.get('conversation')!r}, model={s.get('model')}")
     rc, q = run(["ag", "quota"], cwd=repo, timeout=30)
     out.append("quota: " + (q.replace("\n", " | ") if rc == 0 else f"không đọc được ({q[:80]})"))
-    for f in quota_flags(q if rc == 0 else ""):
+    low = quota_flags(q if rc == 0 else "")
+    for f in low:
         out.append(f"THẤP: {f} còn lại")
+    if any(f.startswith("Gemini") for f in low):  # số để người dùng chọn chờ hay chuyển Codex
+        rc, cq = run(["cdx", "quota"], cwd=repo, timeout=30)
+        out.append("quota " + cq if rc == 0 else f"quota Codex: không đọc được ({cq[:80]})")
     rc, w = run(["ag", "windows"], cwd=repo, timeout=20)
     if rc == 0:
         out.append(f"cửa sổ: {len(w.splitlines())}")

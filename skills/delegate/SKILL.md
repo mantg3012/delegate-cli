@@ -10,9 +10,23 @@ argument-hint: "[codex|codex app|antigravity] [task]"
 
 Claude là COORDINATOR: plan, viết spec, giao việc, trả lời câu hỏi của worker, kiểm chất lượng qua report. Worker không thấy hội thoại, chỉ thấy spec. Mục tiêu: **việc đúng yêu cầu, với ít token Claude nhất**. Claude không đọc log, diff, xcresult hay code chi tiết: chat review đọc diff (mục 6), Claude đọc report. Skill này chỉ quyết định ai làm việc gì; luật của người dùng, project và skill khác (`ios-test`, `ios-engineering-rules`) giữ nguyên hiệu lực, và tiết kiệm token không phải lý do bỏ test, review hay câu cần hỏi người dùng.
 
+## Mặc định giao ag (hook nhắc)
+Từ lúc gọi skill này, cả phiên là coordinator: sửa code, tái hiện và đo lỗi, build, test, cài app đều giao một chat `ag`, kể cả lỗi người dùng vừa báo gấp. Claude chỉ tự làm việc rất nhỏ: khoảng 5 dòng trong một file, không cần build hay test để kiểm. Hook `scripts/coordinator-guard` nhắc lại luật này mỗi lần Claude định sửa file code, build, test hay thao tác simulator; nó không chặn.
+
+## Workflow đang dùng: TIẾT KIỆM (gói Antigravity Ultra hết hạn 2026-12-20)
+Cả hai workflow đều giao `ag`, chỉ khác mức tiêu quota. Người dùng nói đổi (vd "có Ultra lại rồi") thì sửa tên trên tiêu đề này; nói chỉ cho một task thì không sửa. Chỗ nào bên dưới khác bảng này thì theo bảng.
+| | TIẾT KIỆM | ULTRA |
+| --- | --- | --- |
+| Model | Helium cho mọi phần, kể cả khó: `helium medium` việc dễ, `helium high` còn lại. `gemini neon medium` chỉ khi phần đó đã hỏng một lần ở `helium high` | Bảng ở bước 4 |
+| Số chat | Một chat, các phần chạy nối tiếp, việc cùng chủ đề nói tiếp chat cũ. Song song hoặc swarm chỉ khi người dùng yêu cầu | Tối đa 3 lane song song (bước 5) |
+| Spec | Hẹp: file:line và quyết định ghi sẵn để worker không đọc rộng; build/test gom một lượt cuối | Như mục 3 |
+| Quota Gemini `THẤP` | Hỏi người dùng, kèm giờ reset của Gemini và dòng `quota Codex` mà `ag_env.py` in: chờ, chuyển Codex, hoặc một subagent Claude Sonnet | Bước 4 |
+
+Review code của worker, test và luật "Mặc định giao ag" giữ nguyên ở cả hai.
+
 ## Chọn worker (trước mọi việc khác)
-Mặc định **Antigravity**, không hỏi (gói Codex hết hạn 2026-11-30, không gia hạn).
-- Từ đầu tiên của đối số (hoặc lời người dùng) là `codex` → Codex CLI chạy ngầm (nhắc một dòng: gói đã hết, có thể lỗi đăng nhập/quota); `codex app`/`codex desktop` hoặc người dùng muốn xem trong app Codex → Codex desktop qua `cdx`; `gemini`/`opencode`/`agy` → CLI đó; `antigravity`/`ag` hoặc không nêu → Antigravity. Phần còn lại là task.
+Mặc định **Antigravity**, không hỏi. Gói Codex còn hạn tới tháng 1/2027, dùng khi người dùng nêu tên hoặc chọn nó lúc quota Gemini thấp.
+- Từ đầu tiên của đối số (hoặc lời người dùng) là `codex` → Codex CLI chạy ngầm; `codex app`/`codex desktop` hoặc người dùng muốn xem trong app Codex → Codex desktop qua `cdx`; `gemini`/`opencode`/`agy` → CLI đó; `antigravity`/`ag` hoặc không nêu → Antigravity. Phần còn lại là task.
 - Lần giao Antigravity đầu tiên trong session: báo rủi ro ToS một dòng (`references/antigravity.md`) rồi làm tiếp.
 - Không có task trong đối số: hỏi người dùng cần giao việc gì (văn bản thường, không cần dialog).
 
@@ -28,16 +42,16 @@ Mục tiêu: đúng việc, đúng model, song song chỉ khi lợi rõ, không 
    Preset mặc định của worker là `AUTO` (người dùng, 2026-11-30). Lệnh vẫn hỏi duyệt thì worker dừng ở `waiting-input` cho tới khi duyệt (bước 5 của reference).
    Claude: `get_usage` nếu có tool đó (5 giờ/tuần, context %); không có thì ghi "không đo được".
 2. **Task lớn thì plan trước:** nhiều bước, nhiều file, thiết kế chưa chốt, hoặc ước worker chạy > ~30 phút → đề xuất người dùng plan trước (EnterPlanMode; họ duyệt mới vào), khảo sát nhẹ và chốt thiết kế rồi mới viết spec. Task nhỏ hoặc đã rõ: bỏ qua.
-3. **Chia nhỏ:** tách task thành phần (màn, module, section, câu hỏi research). Mỗi phần ghi: file sửa (hoặc read-only), phụ thuộc phần nào, cần máy thật không, ước phút. Hai phần phụ thuộc nhau hoặc sửa chung file (strings, project file, route, DI) → gộp thành một phần, hoặc chạy nối tiếp. Phần nhỏ đến mức spec dài hơn code → Claude tự làm.
-4. **Model mỗi phần** (thấp nhất mà đủ; Neon ≈ 2× Helium; tên đúng theo `ag model`):
+3. **Chia nhỏ:** tách task thành phần (màn, module, section, câu hỏi research). Mỗi phần ghi: file sửa (hoặc read-only), phụ thuộc phần nào, cần máy thật không, ước phút. Hai phần phụ thuộc nhau hoặc sửa chung file (strings, project file, route, DI) → gộp thành một phần, hoặc chạy nối tiếp. Phần nhỏ thì gộp vào phần khác hoặc giao một chat Helium Medium; Claude chỉ tự làm khi rất nhỏ (~5 dòng, một file, không cần build/test).
+4. **Model mỗi phần** (bảng này cho ULTRA; TIẾT KIỆM theo bảng workflow ở trên; thấp nhất mà đủ; Neon ≈ 2× Helium; tên đúng theo `ag model`):
    | Phần | Model (`--model`) |
    | --- | --- |
    | Dễ: giải thích, tóm tắt, docs, đổi tên, sửa 1 file rõ chỗ | `helium medium` |
    | Bình thường: feature/fix rõ nguyên nhân 1–3 file, viết test, UI nhỏ, research đọc nhiều file | `helium high` |
    | Khó: nhiều file, debug chéo file, refactor interface, implement + test dài | `gemini neon medium`; `orchestrator` chỉ khi cần tự chia việc (menu không có effort, mức đặt trong app: kiểm `model` ở `ag status` không phải Extra High) |
    | Rất khó: phần đã hỏng một lần ở Neon Medium (hay gặp: kiến trúc, migration, concurrency, performance, bảo mật; các việc này bắt đầu từ `gemini neon medium`) | `gemini neon high --after-fail <chat đã hỏng>` |
-   Gemini `THẤP`: dùng quota riêng của Claude/GPT trong Antigravity: `claude sonnet 5.5 high` cho phần nhỏ; không dùng Opus (hết quota rất nhanh). Phần khó, hoặc cả hai family thấp: báo người dùng (chờ reset, hoặc Claude tự làm phần nhỏ). Phần tier 1–2 thất bại hoặc kẹt → thử lại một lần ở tier trên, chat mới.
-5. **Song song hay nối tiếp.** Đề xuất song song chỉ khi đủ cả 2: ≥2 phần độc lập, không chung file sửa; mỗi phần ước ≥ ~10 phút. Build và máy thật tự xếp hàng qua `devlock`: cộng thời gian chờ đó vào ước lượng. Giá mỗi worker thêm: ~17–23k token turn đầu (quota Antigravity, không cache); phía Claude tính theo số lượt gọi, không theo độ dài report: mỗi lượt đọc lại cả context (đo 2026-12-17: ~23k token quy đổi ở context 230k, ~5 lượt mỗi lần worker báo). Thời gian: song song ≈ phần lớn nhất + ~3 phút; nối tiếp ≈ tổng.
+   Gemini `THẤP`: dùng quota riêng của Claude/GPT trong Antigravity: `claude sonnet 5.5 high` cho phần nhỏ; không dùng Opus (hết quota rất nhanh). Phần khó, hoặc cả hai family thấp: báo người dùng (chờ reset, hoặc dùng model khác). Phần tier 1–2 thất bại hoặc kẹt → thử lại một lần ở tier trên, chat mới.
+5. **Song song hay nối tiếp** (ULTRA; TIẾT KIỆM mặc định nối tiếp). Đề xuất song song chỉ khi đủ cả 2: ≥2 phần độc lập, không chung file sửa; mỗi phần ước ≥ ~10 phút. Build và máy thật tự xếp hàng qua `devlock`: cộng thời gian chờ đó vào ước lượng. Giá mỗi worker thêm: ~17–23k token turn đầu (quota Antigravity, không cache); phía Claude tính theo số lượt gọi, không theo độ dài report: mỗi lượt đọc lại cả context (đo 2026-12-17: ~23k token quy đổi ở context 230k, ~5 lượt mỗi lần worker báo). Thời gian: song song ≈ phần lớn nhất + ~3 phút; nối tiếp ≈ tổng.
    Cách chạy (tối đa 3 phần cùng lúc, mỗi phần một pane `AG_PANE` trong cùng một cửa sổ để người dùng theo dõi; `ag panes --new` tự chia thành 2 cột / lưới 2x2, tối đa 4 pane kể cả review; hết chỗ thì `ag_turn.py` tự xếp hàng lượt review):
    - Read-only/research: N pane, chung checkout.
    - Sửa file, không build: N pane chung checkout được nếu không chung file.
@@ -66,7 +80,7 @@ Xem trước khi chia và mỗi lần một lane báo về: `devlock status`, h�
 | --- | --- |
 | Song song / nối tiếp | Song song phần viết code không chung file. Nối tiếp phần chung file, phụ thuộc nhau, và lúc gộp. Số lane theo nút thắt (thường là build), không theo quota |
 | Agent | `ag` đọc, code, test; subagent Claude chỉ khi `ag` không làm được. Xem mọi lane bằng một lệnh: `ag lanes`. Yêu cầu mới mà lane đang bận: `ag steer`; đổi phạm vi cho mọi lane đang chạy của repo, chỉ khi tất cả là lane của bạn: `ag steer --all "…"` |
-| Model | Bảng ở bước 4: thấp nhất mà đủ, chỉ lên một bậc sau khi phần đó hỏng một lần. `ag` từ chối Neon High nếu thiếu `--after-fail <chat đã hỏng>` |
+| Model | Theo workflow đang dùng: thấp nhất mà đủ, chỉ lên một bậc sau khi phần đó hỏng một lần. `ag` từ chối Neon High nếu thiếu `--after-fail <chat đã hỏng>` |
 | Build | Mọi lane chạy `devlock build` / `devlock test --only …` (skill `ios-test`): tự xếp một việc nặng một lúc, spec không cần ghi UDID, derived data hay đường dẫn package. Sửa gộp rồi mới build, chỉ build nền tảng sắp test. Build ít giá trị nhường chỗ |
 | Derived data | Mỗi worktree một thư mục cho mỗi nền tảng. Giữ worktree cố định giữa các đợt (`t-wave.sh next lane <name>`, `references/wave.md`), không xóa derived data của chúng; chỉ xóa cái của worktree đã bỏ. Giữ đĩa trống > 15 GB |
 | Context của worker | Chat Antigravity mới tự nhận `local.md`, memory chung và memory project (hook `ag_context.py`); không chép lại vào spec. Dòng `LUẬT:` của `ag_env.py` phải xử lý trước khi giao. Cùng chủ đề thì nói tiếp chat cũ; chat mới tốn ~250k token đọc lại trước lần sửa đầu, nên spec ghi sẵn file:line và quyết định cần đọc |
@@ -86,7 +100,8 @@ Xem trước khi chia và mỗi lần một lane báo về: `devlock status`, h�
 | Việc | Ai làm |
 | --- | --- |
 | Planning từ context đã có | Claude |
-| Tweak thật sự nhỏ (vài dòng, biết rõ chỗ sửa), hoặc spec sẽ dài hơn code | Claude tự sửa |
+| Việc rất nhỏ: ~5 dòng, một file, không cần build/test để kiểm | Claude tự sửa |
+| Mọi việc khác: sửa code, tái hiện và đo lỗi người dùng báo, build, test, cài app | Worker |
 | Implement nhiều bước, nhiều file, hoặc có khả năng tốn token | Worker |
 | Viết test, chạy test (unit, XCUITest), đọc kết quả; kể cả chạy lại test chập chờn, so với code cũ, đọc log phân loại lỗi | Worker, report lại; Claude đọc report, xem ảnh nếu ít |
 | Research lấy context (đọc nhiều file, tìm nguyên nhân, audit) | Worker như sub agent, report có kết luận + file:line |
@@ -134,7 +149,7 @@ Khi `status=needs_answer`, **Claude tự trả lời** (worker kèm đề xuất
 - Chỉ hỏi người dùng (AskUserQuestion, có option khuyến nghị) khi đó là quyết định của họ: sửa module core dùng chung, mở rộng phạm vi làm đổi hành vi, quyết định sản phẩm có nhiều hướng ngang nhau, hoặc quy tắc repo bảo phải hỏi.
 - Ghi câu trả lời vào `.ai/specs/<slug>.answer<n>.txt`, đánh số theo câu hỏi, nói rõ phạm vi ("chỉ xoá dòng X"). Antigravity: gửi theo bước 6 của reference. Codex: `zsh $d/t-resume.sh <slug> <n> .ai/specs/<slug>.answer<n>.txt` (background).
 - Codex: `t-resume.sh` từ chối (exit 2, in `NGUỘI`) khi lượt cuối > 10 phút và context > 60k: resume lúc đó đọc lại cả lịch sử không cache (đo được: 288k token full giá). Khi đó: nếu lịch sử khó viết lại thì chạy lại với `RESUME_STALE=1`; còn lại viết handoff ngắn vào spec mới và `t-run.sh` (turn đầu chỉ ~30k). Trả lời sớm để tránh nguội.
-- `status=blocked` vì lỗi build/test ở file ngoài allowed-files: Claude tự sửa nếu nhỏ (hoặc mở rộng allowed-files nếu hợp lý), rồi resume với "đã sửa X, build/test lại". Vì lỗi máy (khoá, mất kết nối, "Timed out while enabling automation mode"): nhờ người dùng xử lý, rồi resume "chỉ chạy lại, không sửa file".
+- `status=blocked` vì lỗi build/test ở file ngoài allowed-files: Claude mở rộng allowed-files nếu hợp lý, rồi resume "sửa X, build/test lại". Vì lỗi máy (khoá, mất kết nối, "Timed out while enabling automation mode"): nhờ người dùng xử lý, rồi resume "chỉ chạy lại, không sửa file".
 
 ## 6. Nhận kết quả và review
 - Đủ để báo xong: `CODEX_EXIT=0`, `status=done`, không còn `open_questions`, `files_changed` nằm trong allowed-files (`git status --short` một lần), không có gì bị `git add`/commit (cả trong submodule); worker sửa code thì review dưới đây đã xong, không còn P0/P1.

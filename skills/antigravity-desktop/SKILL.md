@@ -82,7 +82,7 @@ Continue: `ag open <id>` if it is not the open one, then `ag ask` without `--new
 Tell the user in one line: continued `<title>`, or new chat and which reason above.
 
 ## Choosing a model
-User named one → use it. Continuing → keep the chat's model (a change breaks the cache); never change an open chat's model unasked. New chat → lowest tier that fits (Neon ≈ 2x Helium):
+User named one → use it. Continuing → keep the chat's model (a change breaks the cache); never change an open chat's model unasked. New chat → lowest tier that fits (Neon ≈ 2x Helium). While skill `delegate` says its workflow is TIẾT KIỆM, tier 3 also starts on `helium high`; Neon Medium only after that failed once:
 1. Easy (explain, summarize, rename, docs, obvious one-file edit) → `--model "helium medium"`
 2. Normal, default (feature or known-cause fix in 1-3 files, tests, small UI) → `helium high` (used when `--model` is omitted)
 3. Hard (many files, cross-file debugging, interface refactor, long implement-and-test) → `gemini neon medium`. `orchestrator` (planner Neon, Helium edits and tests) only when the agent must split the work itself; its menu entry has no effort, the app sets it (Settings > Models), so check `model` in `ag status` is not Extra High

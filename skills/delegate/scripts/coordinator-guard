@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+import json
+import re
+import sys
+from pathlib import Path
+
+STATE = Path.home() / ".agents" / "state" / "coordinator"
+CODE = re.compile(r"\.(swift|metal|m|mm|h)$")
+BASH_WORK = re.compile(
+    r"\bdevlock\s+(test|run|build|install|launch)\b"
+    r"|\bxcodebuild\b|\bsimctl\b|\bdevicectl\b"
+    r"|\b(sed|perl)\s+-[a-z]*i\S*[^|;&]*\.(swift|metal|m|mm|h)\b"
+    r"|>\s*\S+\.(swift|metal|m|mm|h)\b"
+)
+SIM_ALLOWED = {"attach", "detach", "posture", "set_posture", "screenshot"}
+
+MESSAGE = (
+    "Reminder (skill delegate, coordinator mode): hand this to an ag chat with a spec "
+    "(ag_turn.py) and read only its report. Do it yourself only if it is a very small "
+    "change: about 5 lines in one file, needing no build or test to check."
+)
+
+
+def marker(session_id):
+    return STATE / session_id
+
+
+def main():
+    event = json.load(sys.stdin)
+    session_id = event.get("session_id") or ""
+    tool = event.get("tool_name") or ""
+    data = event.get("tool_input") or {}
+    if not session_id:
+        return 0
+
+    if tool == "Skill":
+        if str(data.get("skill", "")).split(":")[-1] == "delegate":
+            STATE.mkdir(parents=True, exist_ok=True)
+            marker(session_id).touch()
+        return 0
+
+    if not marker(session_id).exists():
+        return 0
+
+    blocked = False
+    if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        blocked = bool(CODE.search(str(data.get("file_path", ""))))
+    elif tool == "Bash":
+        command = str(data.get("command", ""))
+        blocked = bool(BASH_WORK.search(command))
+    elif tool == "mcp__Claude_Code_iOS_Simulator__control":
+        blocked = data.get("action") not in SIM_ALLOWED
+    elif tool.startswith("mcp__Claude_Code_iOS_Simulator__"):
+        blocked = True
+
+    if blocked:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "additionalContext": MESSAGE}}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
